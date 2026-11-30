@@ -43,11 +43,18 @@ export function postSale(payload, sellerToken) {
   return apiFetch('/api/sales', { method: 'POST', body: payload, sellerToken });
 }
 
+export const fetchSalesHistory = (before, sellerToken) =>
+  apiFetch(before === null ? '/api/sales' : `/api/sales?before=${encodeURIComponent(before)}`, { sellerToken });
+export const fetchSale = (id, sellerToken) =>
+  apiFetch(`/api/sales/${encodeURIComponent(id)}`, { sellerToken });
+
 export const adminLogin = (password) => apiFetch('/api/admin/login', { method: 'POST', body: { password } });
 export const adminSession = () => apiFetch('/api/admin/session');
 export const adminLogout = (csrf) => apiFetch('/api/admin/logout', { method: 'POST', csrf });
 export const adminListSales = (csrf, status = '', limit = 100) =>
   apiFetch(`/api/admin/sales?status=${encodeURIComponent(status)}&limit=${limit}`, { csrf });
+export const adminCorrectSale = (csrf, id, correction) =>
+  apiFetch(`/api/admin/sales/${encodeURIComponent(id)}/correct`, { method: 'POST', body: correction, csrf });
 export const adminVoidSale = (csrf, id, reason) =>
   apiFetch(`/api/admin/sales/${encodeURIComponent(id)}/void`, { method: 'POST', body: { reason }, csrf });
 export const adminPutCatalog = (csrf, catalog) =>
@@ -58,6 +65,8 @@ export const adminAudit = (csrf, limit = 100) =>
 // Clientes y Encargos
 export const fetchClients = () => apiFetch('/api/clients');
 export const postClient = (name) => apiFetch('/api/clients', { method: 'POST', body: { name } });
+export const putClient = (from, to) => apiFetch('/api/clients', { method: 'PUT', body: { from, to } });
+export const deleteClient = (name) => apiFetch(`/api/clients?name=${encodeURIComponent(name)}`, { method: 'DELETE' });
 
 export const fetchEncargos = (sellerToken, status = 'pending') =>
   apiFetch(`/api/encargos?status=${encodeURIComponent(status)}`, { sellerToken });

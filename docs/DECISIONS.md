@@ -2,6 +2,68 @@
 
 Registro de las decisiones relevantes y su justificación, para revisión independiente.
 
+## 23. Historial de ventas de lectura y acceso por dos orígenes
+
+El menú de Ventas consulta un resumen paginado por folio con el acceso de vendedor y
+carga el comprobante mediante la consulta existente por ID. La corrección, la anulación
+y la auditoría siguen bajo sesión de administración. Los resúmenes omiten nombres de
+clientes, identificadores de dispositivo y datos de auditoría.
+
+El selector presenta Corbata Infantil y Juvenil bajo una entrada. La aplicación sigue
+enviando los nombres y precios del catálogo para aplicar la validación y conservar los
+comprobantes históricos.
+
+LAN y el subdominio HTTPS pueden usar la misma instancia del POS. Detrás del túnel, la
+política de Cloudflare Access debe proteger todo el subdominio. El host configurado en
+`SECURE_COOKIE_HOST` emite una cookie de administración segura y el acceso HTTP local
+conserva su configuración. IndexedDB y la sesión del navegador son independientes por origen.
+
+## 21. Edición y borrado del directorio de clientes
+
+- **Alcance solo directorio:** renombrar o borrar toca exclusivamente la tabla `clients` y la
+  lista local `cm_clients`. Las ventas y encargos ya registrados conservan el texto
+  `client_name` con que se guardó cada venta o pedido; la app nunca reescribe el historial
+  para satisfacer una edición del directorio.
+- **Mutación confirmada por el servidor:** el estado local solo cambia tras una respuesta
+  HTTP exitosa. La API evita parámetros de ruta porque los nombres llevan espacios y
+  acentos: `PUT /api/clients` recibe `{ from, to }` y `DELETE /api/clients?name=` borra por
+  consulta. Un borrado local no autorizado reaparecería al fusionar la lista del servidor,
+  así que sin conexión se informa el problema y no se cambia nada.
+- **Conflicto explícito:** renombrar sobre un nombre ya guardado devuelve 409
+  (`client_name_taken`) en lugar de fusionar silenciosamente; el mensaje invita a borrar el
+  duplicado. Renombrar solo mayúsculas de una misma fila es válido.
+- **Nivel de acceso sin cambios:** las rutas nuevas replican el acceso sin autenticación de
+  `POST /api/clients` y de la vista Clientes; no se agrega ni se relaja autenticación y el
+  riesgo residual queda registrado, sin alterar semánticas de ventas, encargos, sincronización
+  ni administración.
+
+## 20. Alcance del POS y correcciones auditadas
+
+- **Venta:** talla y precio manuales valen solo para la línea de la venta actual, sin alterar
+  el catálogo. La vista previa junto a Agregar y el ajuste de cantidades en el carrito
+  muestran y recalculan lo que se cobrará.
+- **Corrección:** solo una venta finalizada activa se puede corregir desde administración;
+  se exige sesión y CSRF, revisión esperada y clave de reintento. El esquema v3 conserva
+  snapshots anterior/posterior por revisión. Una venta anulada permanece terminal.
+- **Clientes y navegación:** alta manual de nombres guardados y sugerencias tolerantes a
+  errores acotados sin dependencias nuevas; teléfono y dirección quedan fuera por ahora.
+  Un menú lateral adaptable reúne las vistas y un único botón recorre Claro → Noche → E-ink.
+- **Motivo:** mejorar la operación sin cambiar el catálogo por excepciones de caja ni
+  perder la trazabilidad de correcciones.
+
+## 19. Presentación agrupada de tickets y continuidad móvil
+
+- **Venta:** agrupar todas las líneas de un mismo producto solo al renderizar el ticket
+  térmico, PNG o texto, en orden de primera aparición. Cada línea conserva cantidad,
+  talla, precio unitario e importe; no se consolidan tallas ni se recalculan snapshots.
+  Si una fila excede las 32 columnas térmicas, se divide sin truncar información.
+  Taller y encargos conservan sus propios formatos; API, cálculos y persistencia no cambian.
+- **Selección:** atajos 3/6/9/12, ajuste −/+ entre 1 y 99 y guía inline accesible al
+  intentar agregar sin talla. Confirmar un cliente cierra las sugerencias y el diálogo,
+  anuncia el nombre sin enfocar inputs y desplaza al botón Finalizar venta. El nombre sigue
+  siendo texto libre opcional.
+- **Distribución:** incrementar en conjunto la caché del SW y la versión visible a v21.
+
 ## 17. Compartir tickets mediante PNG y capacidades del sistema (2026-09-25)
 
 - **Decisión:** generar un PNG determinista desde el modelo de venta con Canvas 2D, sin
@@ -13,16 +75,16 @@ Registro de las decisiones relevantes y su justificación, para revisión indepe
   Sin soporte o ante un fallo no cancelado, descarga el PNG mediante una URL temporal y
   copia el texto; si el portapapeles no está disponible, ofrece copia manual. Una
   cancelación `AbortError` no provoca descargas, copias ni diálogos.
-- **Orden legible:** las líneas del PNG y del respaldo en texto presentan primero el nombre
+- **Orden legible (formato previo):** las líneas del PNG y del respaldo en texto presentan primero el nombre
   completo del producto y luego cantidad/talla (`Camisa · 4 # 5`). El ajuste conserva los
-  nombres largos; el DOM y la impresión térmica ya eran producto-primero y no se modifican.
+  nombres largos; la decisión 19 reemplaza la presentación de tickets de venta.
 - **Identidad y privacidad:** un ticket pendiente se identifica como pendiente y nunca
   inventa un folio. La imagen se genera en el dispositivo; no se sube a un servicio, la app
   no elige destinatarios ni comparte en segundo plano, y el usuario confirma el destino.
 
 ## 18. Temas y controles móviles explícitos (2026-09-25)
 
-- **Temas:** un selector nativo visible persiste `cm_theme` como `light|dark|eink` y refleja
+- **Temas (control anterior; reemplazado por el botón de la decisión 20):** un selector nativo visible persiste `cm_theme` como `light|dark|eink` y refleja
   `cm_eink_mode` para permitir rollback. Una clave nueva válida tiene prioridad. Solo cuando
   `cm_theme` no existe, el legado `cm_eink_mode=true` migra a E-ink; si tampoco es `true`,
   cae en Claro. Una clave nueva presente pero inválida, o almacenamiento inaccesible, cae en
@@ -37,7 +99,7 @@ Registro de las decisiones relevantes y su justificación, para revisión indepe
   y conserva `current-password`. Estas pistas son heurísticas y no garantizan obediencia del
   navegador; se descartan señuelos ocultos, `new-password`, `readonly` y atributos privados.
 - **Accesibilidad:** `prefers-reduced-motion` y `forced-colors` se atienden por separado. El
-  selector de tema, las sugerencias y los controles implicados mantienen 44 px como mínimo.
+  control de tema, las sugerencias y los controles implicados mantienen 44 px como mínimo.
 
 ## 15. Navegación: salir de administración regresa a la venta (2026-08-28)
 
@@ -102,15 +164,17 @@ Registro de las decisiones relevantes y su justificación, para revisión indepe
 
 ## 4. Precios inmutables durante la venta: validación contra catálogo vigente
 - **Decisión:** el cliente envía el precio snapshot que mostró; el servidor lo compara con
-  el precio vigente del catálogo. Si difieren → `409 price_changed` (el terminal refresca
-  y el operador reconfirma). La línea guardada queda como snapshot inmutable.
+  el precio vigente del catálogo, salvo una línea manual explícita de la decisión 20.
+  Si difieren → `409 price_changed` (el terminal refresca y el operador reconfirma).
+  El snapshot inicial se conserva en el historial si luego se corrige la venta.
 - **Por qué:** garantiza que lo que el cliente vio es lo que se cobró, sin inventar precios
   en el servidor. El 409, y no un silencio, evita cobrar un precio distinto al mostrado.
 
 ## 5. Anulación inmutable
-- **Decisión:** `voidSale` solo actualiza `status`, `void_reason`, `voided_at`. No existe
-  endpoint de edición/eliminación de ventas (DELETE → 404/405).
-- **Por qué:** requisito explícito; la anulación conserva el original para auditoría.
+- **Decisión inicial:** `voidSale` solo actualiza `status`, `void_reason`, `voided_at`.
+  En v0.1 no existía endpoint de edición/eliminación; la decisión 20 permite corregir
+  ventas activas con historial, no editar anuladas ni eliminar ventas.
+- **Por qué:** la anulación es terminal y el historial de correcciones conserva la auditoría.
 
 ## 6. Sesiones en SQLite + CSRF token por sesión + SameSite=Strict
 - **Decisión:** sesiones persistentes en SQLite (token aleatorio de 256 bits), cookie

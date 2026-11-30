@@ -3,6 +3,30 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as D from '../public/domain.js';
 
+test('las corbatas se agrupan en el selector y cada opción conserva su producto y precio', () => {
+  const infantil = { name: 'Corbata Infantil', sizes: [{ size: 'Otro', priceCents: 200 }] };
+  const juvenil = { name: 'Corbata Juvenil', sizes: [{ size: 'Otro', priceCents: 350 }] };
+  const corbatin = { name: 'Corbatín', sizes: [{ size: 'Otro', priceCents: 225 }] };
+  const choices = D.saleProductChoices([juvenil, corbatin, infantil]);
+  assert.deepEqual(choices, [
+    { name: 'Corbata', variants: [{ label: 'Infantil', product: infantil }, { label: 'Juvenil', product: juvenil }] },
+    { name: 'Corbatín', product: corbatin },
+  ]);
+  assert.deepEqual(D.saleProductChoices([corbatin]), [{ name: 'Corbatín', product: corbatin }]);
+  const legacy = { ...infantil, name: 'Corbata Infatil' };
+  assert.equal(D.saleProductChoices([legacy, juvenil])[0].variants[0].product, legacy);
+  assert.equal(D.saleProductLabel(legacy.name), 'Corbata Infantil');
+});
+
+test('el catálogo visible ordena tallas numéricas y letras sin alterar los precios ni el origen', () => {
+  const sizes = ['10XL', 'XL', 'Otro', 12, '2', 'M', '2XL', 'S', '4XL', 'L', '3XL']
+    .map((size, index) => ({ size, priceCents: 500 + index }));
+  const [product] = D.orderCatalogSizes([{ name: 'Camisa', sizes }]);
+  assert.deepEqual(product.sizes.map(({ size }) => size), ['2', 12, 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '10XL', 'Otro']);
+  assert.equal(product.sizes.find(({ size }) => size === '4XL').priceCents, 508);
+  assert.equal(sizes[0].size, '10XL');
+});
+
 test('cálculos de línea y totales', () => {
   assert.equal(D.computeLineTotal(650, 2), 1300);
   assert.equal(D.computeSubtotal([
@@ -39,6 +63,34 @@ test('validateLine: reglas de cantidad, precio y producto', () => {
     { ok: true }
   );
   assert.equal(D.validateLine({ product: 'Chaleco', size: '', quantity: 1, unitPriceCents: 1200 }).ok, false);
+});
+
+test('línea manual normaliza talla, valida precio y serializa solo la excepción', () => {
+  assert.equal(D.normalizeSizeInput(' 4 '), 4);
+  assert.equal(D.parseSalePriceInput('12.50'), 1250);
+  for (const bad of ['', '12.345', '-1', '10000.01', 'abc']) assert.equal(D.parseSalePriceInput(bad), null);
+  const manual = { product: 'Short', size: 'A medida', quantity: 2, unitPriceCents: 1250, customPrice: true };
+  const result = D.buildSalePayload({ cart: [manual], clientName: '', discountCents: 100,
+    deviceId: 'dev-1', id: '123e4567-e89b-12d3-a456-426614174000' });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.payload.lines, [manual]);
+  assert.equal(D.validateLine({ ...manual, customPrice: 'true' }).ok, false);
+  assert.equal(D.validateLine({ ...manual, unitPriceCents: 1000001 }).ok, false);
+});
+
+test('vista previa y ajuste de línea conservan precio, respetan 1–99 y recalculan importes', () => {
+  assert.equal(D.formatAddPreview('Pant.', null, 6), 'Elegí una talla para agregar');
+  assert.equal(D.formatAddPreview('', 4, 6), 'Elegí una talla para agregar');
+  assert.equal(D.formatAddPreview('Pant.', 4, 6), 'Pant. 6 # 4');
+  assert.equal(D.formatAddPreview('Chaleco', 'XL', 2), 'Chaleco 2 # XL');
+  const line = { product: 'Pant.', size: 4, quantity: 2, unitPriceCents: 1250, customPrice: true };
+  const raised = D.changeLineQuantity(line, 1);
+  assert.equal(D.computeSubtotal([raised]), 3750);
+  assert.equal(D.computeTotal(D.computeSubtotal([raised]), 250), 3500);
+  assert.equal(line.quantity, 2);
+  assert.equal(D.changeLineQuantity({ ...line, quantity: 1 }, -1), null);
+  assert.equal(D.changeLineQuantity({ ...line, quantity: 99 }, 1), null);
+  assert.deepEqual(D.changeLineQuantity(line, -1), { ...line, quantity: 1 });
 });
 
 test('buildSalePayload construye el payload con snapshot de precios', () => {
@@ -163,12 +215,25 @@ test('formatShareTicket genera ticket sincronizado con producto antes de cantida
   assert.match(text, /Folio: 42/);
   assert.match(text, /Cliente: María/);
   assert.match(text, /Producto · Cantidad # Talla/);
-  assert.match(text, /Camisa escolar · 5 # 4/);
-  assert.match(text, /Chaleco · 1 # XL/);
-  assert.match(text, /Unitario \$6\.00 · Importe \$30\.00/);
+  assert.match(text, /Camisa escolar\n  5 # 4 · Unitario \$6\.00 · Importe \$30\.00/);
+  assert.match(text, /Chaleco\n  1 # XL/);
   assert.match(text, /Subtotal: \$42\.25/);
   assert.match(text, /Descuento: -\$2\.25/);
   assert.match(text, /Total: \$40\.00/);
+});
+
+test('texto compartido agrupa apariciones no contiguas preservando todos los detalles', () => {
+  const lines = [
+    { product: 'Pantalón', size: 4, quantity: 2, unitPriceCents: 600 },
+    { product: 'Camisa', size: 'M', quantity: 1, unitPriceCents: 500 },
+    { product: 'Pantalón', size: 6, quantity: 3, unitPriceCents: 750 },
+  ];
+  const text = D.formatShareTicket({ lines, folio: 1, subtotalCents: 3950, discountCents: 0, totalCents: 3950 });
+  assert.equal(text.split('Pantalón').length - 1, 1);
+  assert.ok(text.indexOf('Pantalón') < text.indexOf('3 # 6') && text.indexOf('3 # 6') < text.indexOf('Camisa'));
+  assert.match(text, /2 # 4 · Unitario \$6\.00 · Importe \$12\.00/);
+  assert.match(text, /3 # 6 · Unitario \$7\.50 · Importe \$22\.50/);
+  assert.deepEqual(lines.map((line) => line.product), ['Pantalón', 'Camisa', 'Pantalón']);
 });
 
 test('formatShareTicket identifica recibo pendiente y omite cliente y descuento vacíos', () => {
@@ -182,7 +247,7 @@ test('formatShareTicket identifica recibo pendiente y omite cliente y descuento 
     totalCents: 3000,
   });
   assert.match(text, /Estado: Pendiente de sincronizar/);
-  assert.match(text, /Pantalón · 2 # A medida/);
+  assert.match(text, /Pantalón\n  2 # A medida/);
   assert.doesNotMatch(text, /Folio:/);
   assert.doesNotMatch(text, /Cliente:/);
   assert.doesNotMatch(text, /Descuento:/);
@@ -197,7 +262,7 @@ test('formatShareTicket conserva un producto largo antes de cantidad y talla', (
     discountCents: 0,
     totalCents: 2400,
   });
-  assert.ok(text.includes(`${product} · 4 # 5`));
+  assert.ok(text.includes(`${product}\n  4 # 5`));
   assert.ok(text.indexOf(product) < text.indexOf('4 # 5'));
 });
 

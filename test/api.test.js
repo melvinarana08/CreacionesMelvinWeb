@@ -39,6 +39,7 @@ function startServer(opts = {}) {
     sellerToken: opts.sellerToken ?? null,
     sessions: opts.sessions,
     loginRateLimit: opts.loginRateLimit,
+    secureCookieHost: opts.secureCookieHost,
   });
   const server = http.createServer(handler);
   return new Promise((resolve) => {
@@ -80,6 +81,72 @@ async function jsonFetch(base, p, { method = 'GET', body, headers = {}, cookie }
 
 const cookieFrom = (setCookie) => setCookie.split(';')[0];
 
+test('el historial de Ventas se consulta sin sesión admin y pagina por folio', async (t) => {
+  const { base, close } = await startServer();
+  t.after(close);
+  for (const id of [UUID1, UUID2]) {
+    assert.equal((await jsonFetch(base, '/api/sales', { method: 'POST', body: salePayload({ id }) })).status, 201);
+  }
+
+  const recent = await jsonFetch(base, '/api/sales?limit=1');
+  assert.equal(recent.status, 200);
+  assert.equal(recent.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(Object.keys(recent.data.sales[0]).sort(), ['folio', 'id', 'serverTs', 'status', 'totalCents']);
+  assert.equal(recent.data.sales[0].id, UUID2);
+  assert.equal(recent.data.nextBefore, 2);
+  const older = await jsonFetch(base, `/api/sales?limit=1&before=${recent.data.nextBefore}`);
+  assert.deepEqual(older.data.sales.map((sale) => sale.id), [UUID1]);
+  assert.equal(older.data.nextBefore, null);
+  assert.equal((await jsonFetch(base, '/api/sales?before=oops')).status, 400);
+  assert.equal((await jsonFetch(base, `/api/sales/${UUID1}`)).data.sale.items[0].productName, 'Short');
+  assert.equal((await jsonFetch(base, '/api/admin/sales')).status, 401);
+  assert.equal((await jsonFetch(base, `/api/admin/sales/${UUID1}/void`, { method: 'POST', body: { reason: 'Test' } })).status, 401);
+});
+
+test('el historial conserva la política de token de vendedor cuando está configurado', async (t) => {
+  const { base, close } = await startServer({ sellerToken: 'token-prueba' });
+  t.after(close);
+  assert.equal((await jsonFetch(base, '/api/sales')).status, 401);
+  const authorized = await jsonFetch(base, '/api/sales', { headers: { 'X-Seller-Token': 'token-prueba' } });
+  assert.equal(authorized.status, 200);
+  assert.deepEqual(authorized.data, { sales: [], nextBefore: null });
+});
+
+test('el host HTTPS usa cookie Secure y el acceso LAN conserva su sesión por HTTP', async (t) => {
+  const host = 'pos.example.test';
+  const { base, close } = await startServer({ secureCookieHost: host });
+  t.after(close);
+  const signIn = (headers = {}) => jsonFetch(base, '/api/admin/login', { method: 'POST', body: { password: ADMIN_PASSWORD }, headers });
+  const local = await signIn({ 'X-Forwarded-Proto': 'https' });
+  assert.equal(local.status, 200);
+  assert.doesNotMatch(local.setCookie, /; Secure/);
+  // La API fetch de Node fija Host según la URL. El proxy envía el host original.
+  const viaProxy = (route, { headers = {}, body } = {}) => new Promise((resolve, reject) => {
+    const request = http.request(new URL(route, base), {
+      method: 'POST',
+      headers: { Host: host, 'Content-Type': 'application/json', ...headers },
+    }, (response) => {
+      response.setEncoding('utf8');
+      let raw = '';
+      response.on('data', (chunk) => { raw += chunk; });
+      response.on('end', () => resolve({
+        status: response.statusCode, data: JSON.parse(raw), setCookie: response.headers['set-cookie']?.[0],
+      }));
+      response.on('error', reject);
+    });
+    request.on('error', reject);
+    request.end(body ? JSON.stringify(body) : undefined);
+  });
+  const remote = await viaProxy('/api/admin/login', { body: { password: ADMIN_PASSWORD } });
+  assert.equal(remote.status, 200);
+  assert.match(remote.setCookie, /; Secure/);
+  const logout = await viaProxy('/api/admin/logout', {
+    headers: { Cookie: cookieFrom(remote.setCookie), Origin: `https://${host}`, 'X-CSRF-Token': remote.data.csrfToken },
+  });
+  assert.equal(logout.status, 200);
+  assert.match(logout.setCookie, /Max-Age=0; Secure/);
+});
+
 async function login(base, password = ADMIN_PASSWORD) {
   const r = await jsonFetch(base, '/api/admin/login', { method: 'POST', body: { password } });
   assert.equal(r.status, 200);
@@ -89,6 +156,35 @@ async function login(base, password = ADMIN_PASSWORD) {
 async function adminGet(base, cookie, p) {
   return jsonFetch(base, p, { cookie });
 }
+
+test('admin correction requires session, CSRF and same origin; retries do not duplicate history', async (t) => {
+  const { base, close } = await startServer();
+  t.after(close);
+  const created = await jsonFetch(base, '/api/sales', { method: 'POST', body: salePayload() });
+  assert.equal(created.status, 201);
+  const route = `/api/admin/sales/${UUID1}/correct`;
+  const body = { expectedRevision: 0, retryKey: UUID2, clientName: 'Corrección',
+    lines: salePayload().lines, discountCents: 100 };
+  assert.equal((await jsonFetch(base, route, { method: 'POST', body })).status, 401);
+  const session = await jsonFetch(base, '/api/admin/login', { method: 'POST', body: { password: ADMIN_PASSWORD } });
+  const cookie = cookieFrom(session.setCookie);
+  assert.equal((await jsonFetch(base, route, { method: 'POST', body, cookie })).status, 403);
+  assert.equal((await jsonFetch(base, route, { method: 'POST', body, cookie,
+    headers: { Origin: 'https://attacker.invalid', 'X-CSRF-Token': session.data.csrfToken } })).status, 403);
+  const options = { method: 'POST', body, cookie, headers: { 'X-CSRF-Token': session.data.csrfToken } };
+  const saved = await jsonFetch(base, route, options);
+  assert.equal(saved.status, 200);
+  assert.equal(saved.data.sale.totalCents, 1200);
+  assert.equal(saved.data.sale.corrections[0].before.totalCents, 1300);
+  const publicSale = await jsonFetch(base, `/api/sales/${UUID1}`);
+  assert.equal(publicSale.status, 200);
+  assert.equal('corrections' in publicSale.data.sale, false);
+  assert.equal((await jsonFetch(base, route, options)).data.sale.corrections.length, 1);
+  assert.equal((await jsonFetch(base, route, { ...options, body: { ...body, retryKey: UUID3 } })).status, 409);
+  assert.equal((await jsonFetch(base, `/api/admin/sales/${UUID1}/void`, {
+    method: 'POST', body: { reason: 'Error' }, cookie, headers: options.headers })).status, 200);
+  assert.equal((await jsonFetch(base, route, { ...options, body: { ...body, retryKey: UUID3, expectedRevision: 1 } })).status, 409);
+});
 
 test('sirve el módulo de interacciones de UI', async (t) => {
   const { base, close } = await startServer();
@@ -383,4 +479,122 @@ test('body JSON malformado y content-type incorrecto → 400', async (t) => {
   assert.equal(res.status, 400);
   const res2 = await fetch(ctx.base + '/api/sales', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: 'hola' });
   assert.equal(res2.status, 415);
+});
+
+// ---- Clientes: renombrar y borrar (CDE-1) ----
+
+test('PUT /api/clients renombra un cliente y conserva created_at/last_used_at', async (t) => {
+  const ctx = await startServer();
+  t.after(ctx.close);
+  await jsonFetch(ctx.base, '/api/clients', { method: 'POST', body: { name: 'Doña Ana  ' } });
+
+  const before = ctx.db.prepare('SELECT name, created_at, last_used_at FROM clients').get();
+  const r = await jsonFetch(ctx.base, '/api/clients', { method: 'PUT', body: { from: 'Doña Ana', to: '  Ana López  ' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data, { name: 'Ana López' });
+  const after = ctx.db.prepare('SELECT name, created_at, last_used_at FROM clients').get();
+  assert.equal(after.name, 'Ana López');
+  assert.equal(after.created_at, before.created_at);
+  assert.equal(after.last_used_at, before.last_used_at);
+  assert.equal(ctx.db.prepare('SELECT COUNT(*) AS n FROM clients').get().n, 1);
+});
+
+test('PUT /api/clients acepta renombrar solo mayúsculas del mismo cliente', async (t) => {
+  const ctx = await startServer();
+  t.after(ctx.close);
+  await jsonFetch(ctx.base, '/api/clients', { method: 'POST', body: { name: 'ana lopez' } });
+  const r = await jsonFetch(ctx.base, '/api/clients', { method: 'PUT', body: { from: 'ana lopez', to: 'Ana Lopez' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data, { name: 'Ana Lopez' });
+});
+
+test('PUT /api/clients rechaza colisión con otro cliente → 409 client_name_taken', async (t) => {
+  const ctx = await startServer();
+  t.after(ctx.close);
+  await jsonFetch(ctx.base, '/api/clients', { method: 'POST', body: { name: 'Ana' } });
+  await jsonFetch(ctx.base, '/api/clients', { method: 'POST', body: { name: 'Beto' } });
+  const r = await jsonFetch(ctx.base, '/api/clients', { method: 'PUT', body: { from: 'Ana', to: 'beto' } });
+  assert.equal(r.status, 409);
+  assert.equal(r.data.error.code, 'client_name_taken');
+  // El mismo nombre en otra capitalización tampoco colisiona consigo mismo
+  const ok = await jsonFetch(ctx.base, '/api/clients', { method: 'PUT', body: { from: 'Ana', to: 'ANA' } });
+  assert.equal(ok.status, 200);
+});
+
+test('PUT /api/clients con origen inexistente → 404 client_not_found', async (t) => {
+  const ctx = await startServer();
+  t.after(ctx.close);
+  await jsonFetch(ctx.base, '/api/clients', { method: 'POST', body: { name: 'Ana' } });
+  const r = await jsonFetch(ctx.base, '/api/clients', { method: 'PUT', body: { from: 'No Existe', to: 'Otro' } });
+  assert.equal(r.status, 404);
+  assert.equal(r.data.error.code, 'client_not_found');
+});
+
+test('PUT /api/clients valida nombres inválidos → 400 invalid_client_name', async (t) => {
+  const ctx = await startServer();
+  t.after(ctx.close);
+  await jsonFetch(ctx.base, '/api/clients', { method: 'POST', body: { name: 'Ana' } });
+  for (const body of [
+    { from: '', to: 'Ana2' },
+    { from: '   ', to: 'Ana2' },
+    { from: 'Ana', to: '' },
+    { from: 'Ana', to: 'x'.repeat(101) },
+    { from: 42, to: 'Ana2' },
+    { from: 'Ana', to: 42 },
+  ]) {
+    const r = await jsonFetch(ctx.base, '/api/clients', { method: 'PUT', body });
+    assert.equal(r.status, 400, JSON.stringify(body));
+    assert.equal(r.data.error.code, 'invalid_client_name');
+  }
+});
+
+test('DELETE /api/clients borra por nombre case-insensitive y devuelto tal como está guardado', async (t) => {
+  const ctx = await startServer();
+  t.after(ctx.close);
+  await jsonFetch(ctx.base, '/api/clients', { method: 'POST', body: { name: 'Doña Ana' } });
+  const r = await jsonFetch(ctx.base, `/api/clients?name=${encodeURIComponent('doña ana')}`, { method: 'DELETE' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data, { name: 'Doña Ana' });
+  assert.equal(ctx.db.prepare('SELECT COUNT(*) AS n FROM clients').get().n, 0);
+});
+
+test('DELETE /api/clients con cliente inexistente → 404 client_not_found', async (t) => {
+  const ctx = await startServer();
+  t.after(ctx.close);
+  const r = await jsonFetch(ctx.base, `/api/clients?name=${encodeURIComponent('Nadie')}`, { method: 'DELETE' });
+  assert.equal(r.status, 404);
+  assert.equal(r.data.error.code, 'client_not_found');
+});
+
+test('renombrar o borrar un cliente no toca ventas ni encargos registrados', async (t) => {
+  const ctx = await startServer();
+  t.after(ctx.close);
+  await jsonFetch(ctx.base, '/api/sales', {
+    method: 'POST',
+    body: { ...salePayload(), clientName: 'Cliente Histórico' },
+  });
+  await jsonFetch(ctx.base, '/api/encargos', {
+    method: 'POST',
+    body: {
+      id: UUID2,
+      deviceId: 'dev-test-1',
+      clientName: 'Cliente Histórico',
+      items: [{ productName: 'Short', size: 10, quantity: 1, unitPriceCents: 650 }],
+      totalCents: 650,
+    },
+  });
+
+  const ren = await jsonFetch(ctx.base, '/api/clients', { method: 'PUT', body: { from: 'Cliente Histórico', to: 'Cliente Corregido' } });
+  assert.equal(ren.status, 200);
+  const saleAfterRename = ctx.db.prepare('SELECT client_name FROM sales WHERE id = ?').get(UUID1);
+  const encargoAfterRename = ctx.db.prepare('SELECT e.client_name FROM encargos e WHERE e.id = ?').get(UUID2);
+  assert.equal(saleAfterRename.client_name, 'Cliente Histórico');
+  assert.equal(encargoAfterRename.client_name, 'Cliente Histórico');
+
+  const del = await jsonFetch(ctx.base, `/api/clients?name=${encodeURIComponent('Cliente Corregido')}`, { method: 'DELETE' });
+  assert.equal(del.status, 200);
+  const saleAfterDelete = ctx.db.prepare('SELECT client_name FROM sales WHERE id = ?').get(UUID1);
+  const encargoAfterDelete = ctx.db.prepare('SELECT client_name FROM encargos WHERE id = ?').get(UUID2);
+  assert.equal(saleAfterDelete.client_name, 'Cliente Histórico');
+  assert.equal(encargoAfterDelete.client_name, 'Cliente Histórico');
 });

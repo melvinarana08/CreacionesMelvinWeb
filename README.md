@@ -19,13 +19,19 @@ Aplicación web móvil (PWA offline-first) para registrar ventas de ropa por tal
 ### Venta (terminal, sin login)
 - Catálogo inicial desde `productos.json` (incluye **Short**), editable por admin.
 - Flujo de selección **producto → cantidad → talla explícita → agregar** (interfaz de chips,
-  sin tabla horizontal). Incluye cantidades exactas de un toque **1, 3, 5 y 12**, conserva
+  sin tabla horizontal). Incluye cantidades exactas de un toque **3, 6, 9 y 12**, conserva
   los controles −/+ para ajuste fino entre 1 y 99, y elegir la talla no cambia la cantidad.
-- Precios **inmutables durante la venta**: cada línea guarda snapshot de nombre/talla/precio.
+  Si se intenta agregar sin talla, aparece una indicación accesible junto al selector, sin popup.
+  Se puede indicar talla y precio manuales para una línea de esta venta, sin modificar el catálogo;
+  junto a **Agregar** aparece una vista previa de producto, talla y cantidad. El carrito permite
+  ajustar la cantidad de cada línea con −/+ y recalcula los totales.
+- Cada línea guarda el precio y la talla cobrados como snapshot; las correcciones posteriores
+  de ventas activas conservan el historial anterior.
 - **Cliente (opcional):** campo de texto libre con teclado móvil, sugerencias inline de
-  hasta ocho nombres recientes y un directorio completo separado. Las sugerencias filtran
-  por subcadena al escribir; al elegir una, el foco vuelve al campo y un estado accesible
-  anuncia el nombre. `autocomplete="off"` y un nombre específico de venta reducen falsos
+  hasta ocho nombres guardados y un directorio separado donde se pueden guardar clientes
+  manualmente por nombre. Las sugerencias priorizan coincidencias exactas, por prefijo y
+  subcadena, y toleran errores de escritura acotados; al elegir una, se cierran los selectores sin devolver el foco
+  al teclado, se anuncia el nombre y la vista baja hasta Finalizar venta. `autocomplete="off"` y un nombre específico de venta reducen falsos
   avisos de credenciales en Chrome, pero sus heurísticas no se pueden controlar por completo.
   Si queda vacío o contiene solo espacios, la app pide confirmación antes de finalizar.
 - Descuento manual: no negativo y ≤ subtotal.
@@ -35,8 +41,8 @@ Aplicación web móvil (PWA offline-first) para registrar ventas de ropa por tal
   `navigator.canShare({ files })` acepta archivos. Si no hay soporte o falla sin cancelación,
   descarga el PNG y copia el texto; sin portapapeles, lo presenta para copia manual. Una
   cancelación `AbortError` no descarga ni copia nada. Las líneas del PNG y del respaldo en
-  texto muestran primero el producto y después cantidad/talla (`Camisa · 4 # 5`) sin perder
-  nombres largos. No se suben tickets a terceros ni se elige destinatario automáticamente;
+  texto agrupan todas las líneas del mismo producto bajo un solo nombre (en orden de
+  primera aparición), con filas `4 # 5 · unitario · importe` sin perder nombres largos. No se suben tickets a terceros ni se elige destinatario automáticamente;
   el folio real reemplaza al estado pendiente al sincronizar.
 - Cada línea muestra de forma explícita **cantidad, talla, precio unitario y total de línea**
   en el carrito, el comprobante, el detalle administrativo y el ticket térmico. El
@@ -47,6 +53,8 @@ Aplicación web móvil (PWA offline-first) para registrar ventas de ropa por tal
 - Impresión térmica Bluetooth ESC/POS (58 mm) desde Chrome/Edge Android: comprobante de
   venta, reimpresión administrativa y reimpresión local de ventas recientes guardadas en
   el mismo dispositivo.
+- El ticket térmico de venta también agrupa por producto y conserva cada cantidad, talla,
+  precio unitario e importe en filas compactas; taller y encargos mantienen su formato.
 - Los tickets térmicos mantienen el ancho de 32 columnas y envuelven nombres largos sin
   perder texto en ventas, resúmenes de taller, detalles por cliente y encargos individuales.
 - Las líneas del carrito, la venta guardada y el comprobante se agrupan automáticamente
@@ -55,7 +63,8 @@ Aplicación web móvil (PWA offline-first) para registrar ventas de ropa por tal
   válido se conserva en el dispositivo, se muestra el comprobante y luego se sincroniza.
   UUID idempotente con fallback para HTTP LAN: reenviar la misma venta no la duplica.
 - Indicador en línea/sin conexión + contador de pendientes + botón de sincronización.
-- Selector persistido de **Tema** con **Claro**, **Noche** y **E-ink**. Noche ofrece una
+- Un solo botón de **Tema** recorre **Claro → Noche → E-ink** y muestra el modo activo;
+  la preferencia se conserva. Noche ofrece una
   presentación oscura coloreada y legible; E-ink conserva blanco/negro, bordes sólidos,
   estados no dependientes del color, sin movimiento ni vibración. La preferencia e-ink
   anterior se migra automáticamente y la interfaz sigue honrando `prefers-reduced-motion`
@@ -69,9 +78,12 @@ Aplicación web móvil (PWA offline-first) para registrar ventas de ropa por tal
   fallidas no quedan marcadas como impresas.
 
 ### Administración (protegida con contraseña)
+- Menú lateral adaptable para navegar entre ventas, encargos, clientes y administración.
 - Listar ventas (activas/anuladas/todas) y abrir su detalle para reimprimir el ticket
   sincronizado por Bluetooth; esta reimpresión requiere sesión administrativa.
-- **Anular** ventas con motivo obligatorio (nunca editar/eliminar una venta finalizada).
+- **Corregir** únicamente ventas finalizadas activas desde su detalle: guarda revisiones con
+  fecha y snapshots anterior/posterior. Las ventas anuladas son terminales y no se editan.
+- **Anular** ventas con motivo obligatorio; no se eliminan ventas.
 - **Editar catálogo** con UI estructurada (tarjetas por producto y fila por talla):
   actualizar precios y agregar productos nuevos desde el panel.
 - Al crear un producto se eligen tallas numéricas **1–20**, tallas en letras
@@ -82,7 +94,8 @@ Aplicación web móvil (PWA offline-first) para registrar ventas de ropa por tal
 ### Datos de cada venta
 UUID idempotente, folio central secuencial, timestamps cliente y servidor, subtotal,
 descuento, total, cliente opcional, `deviceId`, estado (`active`/`voided`), y en anulaciones
-motivo y fecha (el original se conserva íntegro).
+motivo y fecha. Las correcciones de ventas activas conservan revisiones y snapshots
+anteriores/posteriores en el historial administrativo (esquema SQLite v3).
 
 ---
 
@@ -123,15 +136,31 @@ docker compose up -d --build
 
 ### Despliegue en gym-node-02
 Estado confirmado el 2026-08-24: desplegado en `http://192.168.1.134:3002`, contenedor
-saludable, volumen SQLite persistente y acceso limitado a LAN/subnet router. Como el
-endpoint vigente es HTTP directo, usa `COOKIE_SECURE=false`; debe cambiar a `true` en la
-misma ventana en que se introduzca un proxy HTTPS.
+saludable, volumen SQLite persistente y acceso limitado a LAN/subnet router. El acceso
+directo por HTTP usa `COOKIE_SECURE=false`.
 
 1. Copiar el repo, crear `.env` con `ADMIN_PASSWORD` fuerte (y `SELLER_TOKEN` si se desea).
 2. Configuración de producción vigente: `BIND_ADDRESS=192.168.1.134` y `PORT=3002`.
 3. Exponer **solo** por LAN/Tailscale (p. ej. Tailscale Serve o nftables que restrinja el puerto).
 4. Detrás de un reverse proxy con HTTPS, definir `COOKIE_SECURE=true` y `TRUST_PROXY=true`.
 5. `docker compose up -d --build` y verificar `curl http://192.168.1.134:3002/api/health`.
+
+### Acceso HTTP por LAN y HTTPS por subdominio
+
+Cloudflare Tunnel puede llevar `creaciones.elitefitnessgymarce.com` al mismo servicio y la
+misma base de datos SQLite que usa el acceso LAN. El conector debe alcanzar el puerto
+privado del POS y conservar el encabezado `Host` del subdominio.
+
+1. Para conservar HTTP en LAN, usar `COOKIE_SECURE=false` y
+   `SECURE_COOKIE_HOST=creaciones.elitefitnessgymarce.com`. La cookie de administración será
+   `Secure` al acceder por ese host.
+2. Crear la aplicación de [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) para el equipo antes de publicar
+   la ruta del túnel. Habilitar la validación del token de Access en el conector.
+3. Verificar en ambos accesos que carguen el historial, el comprobante y la sesión de
+   administración. Verificar también que Cloudflare pida autenticación desde fuera de LAN
+   y que el puerto del origen siga limitado a la red privada.
+4. Antes de que un dispositivo pase del enlace LAN al subdominio, sincronizar sus ventas
+   pendientes desde el enlace anterior. Cada origen conserva su propia cola local.
 
 > La imagen base está **pineada por digest** OCI en el `Dockerfile`
 > (`node:24-alpine@sha256:d32cdf…e1ad43`, verificado en gym-node-02) para builds
@@ -145,8 +174,9 @@ misma ventana en que se introduzca un proxy HTTPS.
 | `BIND_ADDRESS` | `0.0.0.0` | Dirección de escucha del servidor. En producción: `192.168.1.134` (puerto `3002`). En compose, el bind del host es `127.0.0.1` salvo que se sobrescriba. |
 | `DB_PATH` | `data/sales.db` | Ruta del archivo SQLite |
 | `ADMIN_PASSWORD` | *(generada)* | Contraseña de administración (≥ 8 caracteres). Se deriva a **hash scrypt al arranque**; nunca se compara en texto plano. **Nunca en el repo.** |
-| `SELLER_TOKEN` | *(vacío)* | **Opcional.** Si se define, `POST /api/sales` **y** `GET /api/sales/:id` exigen cabecera `X-Seller-Token`. El frontend la pide una vez y la conserva en `localStorage`. |
+| `SELLER_TOKEN` | *(vacío)* | **Opcional.** Si se define, la creación, el historial y el detalle de ventas exigen la cabecera `X-Seller-Token`. El frontend la pide una vez y la conserva en `localStorage`. |
 | `COOKIE_SECURE` | `false` | Añade `Secure` a la cookie de sesión (usar `true` con HTTPS) |
+| `SECURE_COOKIE_HOST` | *(vacío)* | Aplica `Secure` al host HTTPS indicado cuando el POS también se usa por HTTP en LAN |
 | `TRUST_PROXY` | `false` | Respeta `X-Forwarded-For` (detrás de proxy) |
 
 ## Seguridad
@@ -175,6 +205,7 @@ misma ventana en que se introduzca un proxy HTTPS.
 | GET | `/api/admin/session` | sesión | Estado de sesión + `csrfToken` |
 | POST | `/api/admin/logout` | sesión | Cierra sesión |
 | GET | `/api/admin/sales` | sesión | Lista ventas (`?status=active\|voided`, `?limit=`) |
+| POST | `/api/admin/sales/:id/correct` | sesión+CSRF | Corregir venta activa con revisión esperada y clave de reintento; conserva historial |
 | POST | `/api/admin/sales/:id/void` | sesión+CSRF | Anular con motivo |
 | PUT | `/api/admin/catalog` | sesión+CSRF | Reemplazar catálogo (validación estricta) |
 | GET | `/api/admin/audit` | sesión | Auditoría |

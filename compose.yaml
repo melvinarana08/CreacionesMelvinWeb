@@ -21,6 +21,7 @@ services:
       - SELLER_TOKEN=${SELLER_TOKEN:-}
       # true solo detrás de HTTPS (reverse proxy)
       - COOKIE_SECURE=${COOKIE_SECURE:-false}
+      - SECURE_COOKIE_HOST=${SECURE_COOKIE_HOST:-}
       - TRUST_PROXY=${TRUST_PROXY:-false}
     volumes:
       - sales-data:/app/data   # volumen persistente (SQLite + WAL)

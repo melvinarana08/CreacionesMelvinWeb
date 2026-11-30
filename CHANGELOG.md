@@ -4,14 +4,41 @@ Todas las fechas en hora local del autor. Formato inspirado en [Keep a Changelog
 
 ## [Unreleased]
 
+### Ventas móviles e historial
+
+- Cabecera compacta y barra móvil con **Agregar** y **Ver venta**.
+- Selector **Corbata** con variantes Infantil y Juvenil. Se conserva la identidad de catálogo de cada variante y se ordenan las tallas en la interfaz.
+- **Historial de ventas** disponible desde Ventas y el menú con acceso de lectura. Los comprobantes guardados se pueden compartir o reimprimir, con separación entre productos.
+- Caché de la PWA actualizada a `cm-sales-v25`. Configuración de cookie segura por host para combinar LAN y HTTPS.
+
+### Directorio de clientes: editar y borrar
+- **Editar** y **Borrar** por cliente en la vista Clientes: renombrar en línea (con Guardar/Cancelar, Enter/Escape y foco en el campo) y borrado con confirmación explícita que informa que las ventas y encargos ya registrados conservan ese nombre.
+- Alcance limitado al directorio: solo cambian la tabla `clients` y la lista local `cm_clients`; el historial de ventas y encargos nunca se reescribe para satisfacer una edición del directorio.
+- Mutaciones confirmadas por el servidor antes de tocar el estado local (`PUT /api/clients` con `{ from, to }` y `DELETE /api/clients?name=`): sin conexión se informa el problema y no se cambia nada; renombrar sobre un nombre ya guardado es un conflicto (409) con mensaje para borrar el duplicado en lugar de mezclar.
+- Mensajes de resultado (actualizado, borrado, sin conexión, cliente ya inexistente) por la región de estado existente de la vista; botones de la fila bloqueados mientras la petición está en curso.
+- Caché PWA actualizada a `cm-sales-v24` para propagar el shell cambiado a los dispositivos instalados.
+
+### Mejoras del punto de venta
+- Talla y precio manuales por línea solo para la venta actual, vista previa junto a **Agregar** y cantidades ajustables en el carrito con totales actualizados.
+- Corrección administrativa de ventas finalizadas activas con revisiones y snapshots anterior/posterior; las anuladas no admiten cambios. Esquema SQLite v3 y `POST /api/admin/sales/:id/correct` con sesión y CSRF.
+- Alta manual de clientes guardados por nombre y sugerencias que priorizan coincidencias exactas y toleran errores de escritura acotados; sin teléfono ni dirección.
+- Menú lateral adaptable para ventas, encargos, clientes y administración; un botón recorre Claro → Noche → E-ink y muestra el modo activo.
+- Caché PWA actualizada a `cm-sales-v22`.
+
+### Ajustes de tickets y venta
+- Los tickets de venta térmicos, PNG y de texto agrupan productos intercalados en orden de primera aparición, con nombre único y cada fila de cantidad/talla, unitario e importe conservada. No cambia el formato de taller/encargos ni los datos guardados.
+- Atajos de cantidad 3, 6, 9 y 12; −/+ mantienen el rango 1–99. Intentar agregar sin talla muestra una guía inline accesible junto al selector.
+- Confirmar un cliente cierra selector/sugerencias sin volver a enfocar el teclado, anuncia el nombre y desplaza hacia Finalizar venta; el campo sigue siendo libre y opcional.
+- Caché del frontend actualizada a `cm-sales-v21` y regresiones ejecutables para los tres tickets y los controles.
+
 ### Añadido
-- **Selector de tema Claro/Noche/E-ink**: persiste una única preferencia `light|dark|eink`, migra el legado e-ink, actualiza el color del navegador y mantiene Noche coloreado e independiente de las restricciones monocromas, hápticas y de movimiento de E-ink.
+- **Control anterior de tema Claro/Noche/E-ink (reemplazado arriba por un botón)**: persiste una única preferencia `light|dark|eink`, migra el legado e-ink, actualiza el color del navegador y mantiene Noche coloreado e independiente de las restricciones monocromas, hápticas y de movimiento de E-ink.
 - **Clientes recientes inline**: foco o toque en el cliente opcional muestra hasta ocho nombres recientes como botones táctiles, con filtro por subcadena, selección anunciada y cierres seguros por Escape, foco o interacción exterior; el directorio completo sigue disponible.
 - **Ticket visual PNG sin dependencias**: el comprobante se compone de forma determinista desde el modelo de venta y se dibuja con Canvas 2D en blanco y negro, con texto Unicode, nombres largos, tallas personalizadas, cantidades hasta 99, alto dinámico y límites de tamaño/DPR.
 - **Compartir imagen primero con respaldo privado**: el PNG se prepara antes del toque y solo se entrega a Web Share cuando `navigator.canShare({ files })` lo admite. Sin soporte o ante un fallo no cancelado, se descarga la imagen y se copia el texto; sin portapapeles se ofrece copia manual. `AbortError` no dispara descarga, copia ni diálogo.
-- **Cantidades rápidas exactas 1, 3, 5 y 12**: selección de un toque, además de −/+ y el límite existente de 1–99; elegir talla no modifica la cantidad.
+- **Cantidades rápidas anteriores 1, 3, 5 y 12**: selección de un toque, además de −/+ y el límite existente de 1–99; elegir talla no modifica la cantidad.
 - **Modo e-ink persistido**: control visible con blanco/negro, bordes sólidos, estados no dependientes del color y movimiento desactivado; también se respetan reducción de movimiento y colores forzados del sistema.
-- **Cliente opcional optimizado para móvil**: semántica de nombre, ayuda breve, búsqueda separada de clientes guardados, objetivos táctiles de 44 px, retorno de foco y anuncio accesible de la selección.
+- **Cliente opcional optimizado para móvil**: semántica de nombre, ayuda breve, búsqueda separada de clientes guardados, objetivos táctiles de 44 px, anuncio accesible de la selección (sin retorno de foco tras confirmar).
 - **Flujo de venta cantidad primero**: la selección sigue producto → cantidad → talla explícita → agregar, y elegir una talla conserva la cantidad indicada.
 - **Confirmación de venta anónima**: finalizar con el cliente vacío o compuesto solo por espacios exige confirmación; cancelar conserva el carrito y no guarda ni sincroniza la venta.
 - **Compartir ticket digital**: el comprobante terminado abre la hoja nativa de Web Share (con WhatsApp como posible destino del sistema) y, si no está disponible o falla sin cancelación del usuario, copia el texto para compartirlo manualmente; sin API de portapapeles, lo presenta para copia manual. Los tickets pendientes se identifican como tales y los sincronizados usan su folio real.
@@ -60,7 +87,7 @@ Todas las fechas en hora local del autor. Formato inspirado en [Keep a Changelog
 - **Web Bluetooth requiere HTTPS**: `isWebBluetoothAvailable` verifica `window.isSecureContext` y el mensaje de error guía a la URL HTTPS de Tailscale Serve (`gym-node-02.tail4a98b6.ts.net`), que es el secure context necesario.
 
 ### Cambiado
-- **Compartir con producto primero**: las líneas del PNG y del respaldo en texto usan `Producto · Cantidad # Talla`, por ejemplo `Camisa · 4 # 5`, conservando completos los nombres largos. El DOM y la impresión térmica mantienen su comportamiento existente.
+- **Compartir con producto primero (formato anterior)**: las líneas del PNG y del respaldo en texto usaban `Producto · Cantidad # Talla`; el nuevo formato de venta agrupa bajo una cabecera única.
 - **Mitigación de autocompletado de credenciales**: el cliente opcional usa `autocomplete="off"` y un nombre específico de venta; el password admin queda dentro de un formulario de login con `current-password`. Son indicaciones estándar y no garantizan que Chrome ignore sus propias heurísticas.
 - **Formato térmico sin pérdida**: los nombres largos se envuelven dentro de las 32 columnas en tickets de venta, resúmenes de taller, detalles por cliente y encargos individuales.
 - **Caché PWA `cm-sales-v20`**: distribuye de forma alineada los tres temas, el orden de compartición y las sugerencias inline dentro del shell offline.
@@ -84,7 +111,7 @@ Todas las fechas en hora local del autor. Formato inspirado en [Keep a Changelog
 - La caché PWA sube a `cm-sales-v11` para distribuir las mejoras de selección, orden y presentación.
 
 ### Compatibilidad de datos
-- No se modificaron los contratos de API, el esquema SQLite ni el catálogo persistido. El ajuste de backend se limita a conservar la idempotencia de reintentos por UUID frente a cambios posteriores de precio.
+- Para el ajuste de idempotencia descrito arriba no se modificaron los contratos de API ni el esquema SQLite; las mejoras posteriores de este Unreleased sí agregan correcciones administrativas y esquema v3. El catálogo persistido no se modifica por tallas o precios manuales.
 
 ## [0.1.0] — 2026-08-24
 
@@ -97,7 +124,7 @@ Primera versión completa y pequeña de la calculadora de ventas de Creaciones M
     (nombre/talla/precio), timestamps cliente/servidor, `deviceId`, estado.
   - Descuento manual validado (no negativo, ≤ subtotal).
   - Catálogo en SQLite, seed desde `productos.json` (incluye Short), reemplazo admin.
-  - Anulación con motivo; la venta original nunca se edita ni elimina.
+  - En la versión inicial, anulación con motivo sin edición ni eliminación de ventas; las correcciones auditadas de ventas activas se añadieron después.
   - Login admin con scrypt + sesiones + CSRF token + `Origin` check + rate-limit.
   - Cookie `HttpOnly; SameSite=Strict; Secure` configurable.
   - `SELLER_TOKEN` opcional para el endpoint de ventas (`X-Seller-Token`).
@@ -138,7 +165,7 @@ Primera versión completa y pequeña de la calculadora de ventas de Creaciones M
 - La caché PWA sube a `cm-sales-v4` para distribuir estos cambios.
 
 ### No incluido en esta versión
-- Edición/eliminación de ventas (prohibido por diseño).
+- En v0.1.0 no había edición/eliminación de ventas; Unreleased incorpora corrección auditada de ventas activas, no eliminación.
 - Restauración manual con verificación en vivo (solo drill automatizado).
 - Impresión térmica Bluetooth de tickets de 53 mm u 80 mm (próxima implementación de este
   proyecto; independiente de la Epson TM usada por Gym OS).

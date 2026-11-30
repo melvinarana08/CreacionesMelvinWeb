@@ -11,6 +11,8 @@ import { createReceiptPngFile, receiptImageFilename } from './receipt-image.js';
 import {
   applySelectedCustomer,
   downloadFileWithObjectUrl,
+  runPendingSync,
+  syncResultMessage,
   filterCustomerSuggestions,
   performShare,
   shouldDismissCustomerSuggestions,
@@ -24,6 +26,7 @@ const $ = (id) => document.getElementById(id);
 const state = {
   catalog: [],
   selectedCategory: null,
+  selectingTie: false,
   selectedSize: null,
   qty: 1,
   cart: S.loadCart(),
@@ -47,6 +50,8 @@ const state = {
   encargosSubtab: 'summary',
   printingKeys: new Set(),
   finalizingSale: false,
+  correction: null,
+  customerEditName: null,
 };
 
 // ---------------- Utilidades de render (siempre textContent) ----------------
@@ -60,12 +65,11 @@ function el(tag, className, text) {
 
 function updateMobileCartBar() {
   const bar = $('mobileCartBar');
-  if (!bar) return;
-  const isSaleVisible = !$('saleView').hidden;
-  // Se oculta si no hay prendas, si la venta no está activa, o si el botón "Finalizar venta" ya está visible en pantalla
-  const shouldShow = isSaleVisible && state.cart.length > 0 && !state.finishBtnVisible;
-  bar.hidden = !shouldShow;
-  if (shouldShow) {
+  bar.hidden = $('saleView').hidden;
+  const showCart = !bar.hidden && state.cart.length > 0 && !state.finishBtnVisible;
+  $('mobileCartInfo').hidden = !showCart;
+  $('mobileCartBtn').hidden = !showCart;
+  if (showCart) {
     const totalQty = state.cart.reduce((sum, l) => sum + l.quantity, 0);
     const subtotal = D.computeSubtotal(state.cart);
     const total = D.computeTotal(subtotal, state.discountCents);
@@ -84,18 +88,37 @@ function renderCart() {
   for (const line of D.groupLinesByProduct(state.cart)) {
     const li = el('li', 'cart-item');
     const info = el('div', 'cart-item-info');
-    info.append(el('div', 'cart-item-name', line.product), el('div', 'cart-item-sub', D.formatUnitPriceSummary(line)));
+    info.append(el('div', 'cart-item-name', D.saleProductLabel(line.product)), el('div', 'cart-item-sub', D.formatUnitPriceSummary(line)));
     const price = el('div', 'cart-item-price', D.formatUSD(D.computeLineTotal(line.unitPriceCents, line.quantity)));
+    const controls = el('div', 'cart-item-controls');
+    for (const [delta, label, symbol] of [[-1, 'Disminuir', '−'], [1, 'Aumentar', '+']]) {
+      const button = el('button', 'btn', symbol);
+      button.type = 'button';
+      button.setAttribute('aria-label', `${label} cantidad de ${line.product} talla ${line.size}`);
+      button.disabled = delta < 0 ? line.quantity <= 1 : line.quantity >= 99;
+      button.addEventListener('click', () => {
+        const index = state.cart.indexOf(line);
+        if (index < 0) return;
+        const updated = D.changeLineQuantity(line, delta);
+        if (!updated) return;
+        state.cart[index] = updated;
+        if (!state.correction) S.saveCart(state.cart);
+        renderCart();
+      });
+      controls.append(button);
+      if (delta < 0) controls.append(el('span', 'cart-item-quantity', String(line.quantity)));
+    }
     const rm = el('button', 'remove-btn', '✕');
+    rm.type = 'button';
     rm.setAttribute('aria-label', `Quitar ${line.product} talla ${line.size}`);
     rm.addEventListener('click', () => {
       const i = state.cart.indexOf(line);
       if (i < 0) return;
       state.cart.splice(i, 1);
-      S.saveCart(state.cart);
+      if (!state.correction) S.saveCart(state.cart);
       renderCart();
     });
-    li.append(info, price, rm);
+    li.append(info, price, controls, rm);
     list.append(li);
   }
 
@@ -112,12 +135,14 @@ function renderCart() {
     $('finishBtn').hidden = !state.activeEncargoId;
     $('saveAsEncargoBtn').hidden = Boolean(state.activeEncargoId);
   } else {
-    $('cartTitle').textContent = 'Venta actual';
+    $('cartTitle').textContent = state.correction ? `Corrigiendo folio ${state.correction.sale.folio}` : 'Venta actual';
     $('cancelEncargoModeBtn').hidden = true;
     $('encargoNotesRow').hidden = true;
     $('finishBtn').hidden = false;
-    $('saveAsEncargoBtn').hidden = false;
+    $('saveAsEncargoBtn').hidden = Boolean(state.correction);
   }
+  $('cancelSaleCorrectionBtn').hidden = !state.correction;
+  $('finishBtnLabel').textContent = state.correction ? 'Guardar corrección' : 'Finalizar venta';
 
   $('finishBtn').disabled = state.cart.length === 0 || !discountValid.ok;
   $('saveAsEncargoBtn').disabled = state.cart.length === 0;
@@ -142,20 +167,44 @@ function showCatalogStatus(message, type = 'saving') {
 function renderCatalog() {
   const list = $('categoryList');
   list.replaceChildren();
-  for (const product of state.catalog) {
-    const btn = el('button', 'btn' + (state.selectedCategory === product.name ? ' selected' : ''), product.name);
+  const choices = D.saleProductChoices(state.catalog);
+  const ties = choices.find((choice) => choice.variants)?.variants;
+  if (!ties) state.selectingTie = false;
+  for (const [index, choice] of choices.entries()) {
+    const active = choice.variants ? state.selectingTie : state.selectedCategory === choice.name;
+    const btn = el('button', 'btn' + (active ? ' selected' : ''), choice.name);
     btn.type = 'button';
-    btn.setAttribute('aria-pressed', String(state.selectedCategory === product.name));
+    btn.setAttribute('aria-pressed', String(active));
     btn.addEventListener('click', () => {
-      openPicker(product);
+      if (choice.variants && !state.selectingTie) state.selectedCategory = null;
+      state.selectingTie = Boolean(choice.variants);
+      if (choice.product) openPicker(choice.product);
       renderCatalog();
+      list.children[index]?.focus({ preventScroll: true });
     });
     list.append(btn);
   }
-  if (state.selectedCategory) {
-    const current = state.catalog.find((p) => p.name === state.selectedCategory);
-    if (current) openPicker(current, true);
+
+  const variantList = $('tieVariantOptions');
+  variantList.replaceChildren();
+  $('tieVariantPicker').hidden = !state.selectingTie;
+  if (state.selectingTie) {
+    for (const [index, { label, product }] of ties.entries()) {
+      const active = state.selectedCategory === product.name;
+      const button = el('button', 'btn' + (active ? ' selected' : ''), label);
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(active));
+      button.addEventListener('click', () => {
+        openPicker(product);
+        renderCatalog();
+        variantList.children[index]?.focus({ preventScroll: true });
+      });
+      variantList.append(button);
+    }
   }
+  const current = state.catalog.find((product) => product.name === state.selectedCategory);
+  if (current) openPicker(current, true);
+  else $('sizePicker').hidden = true;
 }
 
 function openPicker(product, keepSelection = false) {
@@ -164,10 +213,16 @@ function openPicker(product, keepSelection = false) {
   if (!keepSelection || productChanged) {
     state.selectedSize = null;
     state.qty = 1;
+    $('manualLineToggle').checked = false;
+    $('manualLineFields').hidden = true;
+    $('manualSizeInput').value = '';
+    $('manualPriceInput').value = '';
   } else if (!product.sizes.some((s) => s.size === state.selectedSize)) {
     state.selectedSize = null;
   }
-  $('pickerTitle').textContent = `${product.name} — cantidad y talla`;
+  $('pickerTitle').textContent = `${D.saleProductLabel(product.name)} — cantidad y talla`;
+  $('sizeGuidance').hidden = true;
+  $('sizeChips').removeAttribute('aria-invalid');
   const chips = $('sizeChips');
   chips.replaceChildren();
   for (const s of product.sizes) {
@@ -177,13 +232,21 @@ function openPicker(product, keepSelection = false) {
     chip.addEventListener('click', () => {
       state.selectedSize = s.size;
       updateSizeChipSelection(chips.children, chip);
-      $('addLineBtn').disabled = false;
+      $('sizeGuidance').hidden = true;
+      chips.removeAttribute('aria-invalid');
+      updateAddPreview();
     });
     chips.append(chip);
   }
   setQuantity(state.qty);
-  $('addLineBtn').disabled = state.selectedSize === null;
+  updateAddPreview();
   $('sizePicker').hidden = false;
+}
+
+function updateAddPreview() {
+  const manual = $('manualLineToggle').checked;
+  const size = manual ? D.normalizeSizeInput($('manualSizeInput').value) : state.selectedSize;
+  $('addLinePreview').textContent = D.formatAddPreview(state.selectedCategory, size, state.qty);
 }
 
 function setQuantity(value) {
@@ -194,6 +257,7 @@ function setQuantity(value) {
     plusButton: $('qtyPlus'),
     presets: document.querySelectorAll('.qty-preset'),
   });
+  updateAddPreview();
   return state.qty;
 }
 
@@ -239,8 +303,8 @@ function renderPricesList() {
 /** Abre la consulta de precios refrescando el catálogo desde el servidor cuando hay conexión. */
 async function openPricesDialog() {
   const res = await Api.fetchCatalog();
-  if (res.ok) {
-    state.catalog = res.data.catalog;
+  if (res.ok && Array.isArray(res.data?.catalog)) {
+    state.catalog = D.orderCatalogSizes(res.data.catalog);
     S.saveCatalog(state.catalog);
     state.online = true;
     renderCatalog();
@@ -282,43 +346,132 @@ function askSellerToken() {
   return null;
 }
 
-async function syncAll() {
-  let records = [];
+let syncing = false;
+let retryAfterSync = false;
+
+function showSyncStatus(message, type) {
+  const node = $('syncStatus');
+  node.textContent = message;
+  node.className = `sync-status ${type || ''}`;
+}
+
+async function syncAll({ announce = false } = {}) {
+  if (syncing) { retryAfterSync = true; return; }
+  syncing = true;
+  const button = $('syncBtn');
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  if (announce) showSyncStatus('Revisando ventas pendientes…', 'saving');
   try {
-    records = await S.listPendingSales();
-  } catch (e) {
-    console.error('No se pudo leer la cola local:', e);
-    return;
-  }
-  for (const rec of records) {
-    if (rec.status !== 'pending') continue;
-    let sellerToken = S.hasSellerToken() ? S.getSellerToken() : null;
-    let res = await Api.postSale(rec.payload, sellerToken);
-    if (!res.ok && res.error && res.error.code === 'seller_token_required') {
-      const token = askSellerToken();
-      if (!token) { state.online = false; continue; }
-      res = await Api.postSale(rec.payload, token);
+    const records = await S.listPendingSales();
+    const outcome = await runPendingSync({
+      records,
+      postSale: Api.postSale,
+      markSynced: S.markSynced,
+      markConflict: S.markConflict,
+      getSellerToken: () => S.hasSellerToken() ? S.getSellerToken() : null,
+      askSellerToken,
+      onProgress: (index, total) => showSyncStatus(`Sincronizando ${index} de ${total}…`, 'saving'),
+      onSynced: (rec, sale) => {
+        if (state.receipt && state.receipt.id === rec.id && !state.receipt.folio) {
+          state.receipt.folio = sale.folio;
+          renderReceipt();
+        }
+      },
+      onConflict: (rec) => alert(`⚠️ La venta ${rec.id.slice(0, 8)} no se pudo enviar: el precio cambió. Revísala en la administración (pendiente de resolver).`),
+    });
+    const current = await S.listPendingSales();
+    state.pendingCount = current.filter((rec) => rec.status === 'pending').length;
+    const conflicts = current.filter((rec) => rec.status === 'conflict').length;
+    if (outcome.networkFailed) state.online = false;
+    else if (outcome.sent) state.online = true;
+    renderStatus();
+    const result = syncResultMessage(outcome, state.pendingCount, conflicts, outcome.networkFailed || (!navigator.onLine && !outcome.sent));
+    showSyncStatus(announce || records.length || current.length ? result.text : '', result.type);
+  } catch (error) {
+    console.error('No se pudo leer o actualizar la cola local:', error);
+    showSyncStatus('No se pudo revisar la cola local. Las ventas guardadas se conservan; reintentá.', 'failure');
+  } finally {
+    syncing = false;
+    button.disabled = false;
+    button.removeAttribute('aria-busy');
+    if (retryAfterSync) {
+      retryAfterSync = false;
+      syncAll();
     }
-    if (res.ok) {
-      await S.markSynced(rec.id, res.data.sale);
-      if (state.receipt && state.receipt.id === rec.id && !state.receipt.folio) {
-        state.receipt.folio = res.data.sale.folio;
-        renderReceipt();
-      }
-    } else if (res.error && res.error.code === 'price_changed') {
-      await S.markConflict(rec.id, res.error.message);
-      alert(`⚠️ La venta ${rec.id.slice(0, 8)} no se pudo enviar: el precio cambió. Revísala en la administración (pendiente de resolver).`);
-    } else {
-      state.online = false; // red caída o error transitorio: se reintenta luego
-    }
   }
-  await refreshPendingCount();
 }
 
 // ---------------- Flujo de venta ----------------
 
+function leaveSaleCorrection() {
+  if (!state.correction) return;
+  const previous = state.correction.previous;
+  state.correction = null;
+  state.cart = previous.cart;
+  state.discountCents = previous.discountCents;
+  $('clientInput').value = previous.clientName;
+  renderCart();
+}
+
+function editCompletedSale(sale) {
+  if (!state.admin.csrf || sale.status !== 'active' || state.correction || state.encargoMode) return;
+  state.correction = {
+    sale,
+    previous: { cart: state.cart, discountCents: state.discountCents, clientName: $('clientInput').value },
+    retryKey: null,
+    requestContent: null,
+  };
+  state.cart = sale.items.map((item) => ({ product: item.productName, size: item.size,
+    quantity: item.quantity, unitPriceCents: item.unitPriceCents,
+    ...(item.customPrice ? { customPrice: true } : {}) }));
+  state.discountCents = sale.discountCents;
+  $('clientInput').value = sale.clientName || '';
+  $('saleDetailDialog').close();
+  showSaleView();
+  renderCart();
+  $('cartSection').scrollIntoView({ behavior: 'smooth' });
+}
+
+async function saveSaleCorrection() {
+  const editing = state.correction;
+  if (!editing || !state.admin.csrf || state.finalizingSale) return;
+  const built = D.buildSalePayload({ cart: state.cart, clientName: $('clientInput').value,
+    discountCents: state.discountCents, deviceId: editing.sale.deviceId, id: editing.sale.id });
+  if (!built.ok) { showError('cartError', built.reason); return; }
+  const content = JSON.stringify({ clientName: built.payload.clientName,
+    discountCents: built.payload.discountCents, lines: built.payload.lines });
+  if (editing.requestContent !== content) {
+    editing.requestContent = content;
+    editing.retryKey = S.createUuid();
+  }
+  const correction = { ...JSON.parse(content), expectedRevision: editing.sale.revision, retryKey: editing.retryKey };
+  state.finalizingSale = true;
+  $('finishBtn').disabled = true;
+  $('cartSection').inert = true;
+  try {
+    const result = await Api.adminCorrectSale(state.admin.csrf, editing.sale.id, correction);
+    if (!result.ok) {
+      if (result.status === 401) requireAdminLogin();
+      renderCart();
+      showError('cartError', result.error.message);
+      return;
+    }
+    leaveSaleCorrection();
+    showError('cartError', null);
+    showAdminLogin();
+    await enterAdminPanel();
+    openSaleDetail(result.data.sale);
+  } finally {
+    state.finalizingSale = false;
+    $('cartSection').inert = false;
+    $('finishBtn').disabled = state.cart.length === 0 || !D.validateDiscount(state.discountCents, D.computeSubtotal(state.cart)).ok;
+  }
+}
+
 async function finalizeSale() {
   if (state.finalizingSale) return;
+  if (state.correction) return saveSaleCorrection();
   const built = D.buildSalePayload({
     cart: state.cart,
     clientName: $('clientInput').value,
@@ -482,50 +635,52 @@ async function prepareReceiptImage(receipt) {
 }
 
 async function shareCurrentReceipt() {
-  if (!state.receipt || state.sharingReceipt) return;
+  if (!state.receipt || state.receiptImagePreparing || state.sharingReceipt) return;
   state.sharingReceipt = true;
   const button = $('shareReceiptBtn');
   button.disabled = true;
   button.setAttribute('aria-busy', 'true');
-  const receipt = state.receipt;
-  const text = D.formatShareTicket(receipt);
-  const title = receipt.folio
-    ? `Ticket Creaciones Melvin · Folio ${receipt.folio}`
-    : 'Ticket Creaciones Melvin · Pendiente de sincronizar';
-  const file = state.receiptImageFile;
-  showShareStatus(file ? 'Abriendo opciones para compartir…' : 'Compartiendo respaldo en texto…', 'saving');
-
   try {
-    const result = await performShare({
-      payload: { title, text },
-      file,
-      filename: receiptImageFilename(receipt),
-      canShare: typeof navigator.canShare === 'function' ? (payload) => navigator.canShare(payload) : null,
-      share: typeof navigator.share === 'function' ? (payload) => navigator.share(payload) : null,
-      download: file ? downloadReceiptFile : null,
-      copy: navigator.clipboard && typeof navigator.clipboard.writeText === 'function'
-        ? (value) => navigator.clipboard.writeText(value)
-        : null,
-    });
-
-    if (result.status === 'shared' || result.status === 'shared-text') {
-      showShareStatus(result.status === 'shared' ? 'Ticket compartido como imagen.' : 'Ticket compartido como texto.', 'success');
-    } else if (result.status === 'cancelled') {
-      showShareStatus('Compartir cancelado.', 'saving');
-    } else if (result.status === 'downloaded-copied') {
-      showShareStatus('Imagen descargada y texto copiado para compartir.', 'success');
-    } else if (result.status === 'copied') {
-      showShareStatus('Ticket copiado. Abrí WhatsApp y pegalo en la conversación.', 'success');
-    } else {
-      window.prompt('Copiá este ticket y pegalo en WhatsApp:', text);
-      showShareStatus(result.downloaded
-        ? 'Imagen descargada. Copiá el texto mostrado para acompañarla.'
-        : 'Copiá el ticket mostrado y pegalo en WhatsApp.', 'saving');
-    }
+    await shareReceipt(state.receipt, state.receiptImageFile, showShareStatus);
   } finally {
     state.sharingReceipt = false;
     button.disabled = state.receiptImagePreparing;
     if (!state.receiptImagePreparing) button.removeAttribute('aria-busy');
+  }
+}
+
+async function shareReceipt(receipt, file, report) {
+  const text = D.formatShareTicket(receipt);
+  const title = receipt.folio
+    ? `Ticket Creaciones Melvin · Folio ${receipt.folio}`
+    : 'Ticket Creaciones Melvin · Pendiente de sincronizar';
+  report(file ? 'Abriendo opciones para compartir…' : 'Compartiendo respaldo en texto…', 'saving');
+
+  const result = await performShare({
+    payload: { title, text },
+    file,
+    filename: receiptImageFilename(receipt),
+    canShare: typeof navigator.canShare === 'function' ? (payload) => navigator.canShare(payload) : null,
+    share: typeof navigator.share === 'function' ? (payload) => navigator.share(payload) : null,
+    download: file ? downloadReceiptFile : null,
+    copy: navigator.clipboard && typeof navigator.clipboard.writeText === 'function'
+      ? (value) => navigator.clipboard.writeText(value)
+      : null,
+  });
+
+  if (result.status === 'shared' || result.status === 'shared-text') {
+    report(result.status === 'shared' ? 'Ticket compartido como imagen.' : 'Ticket compartido como texto.', 'success');
+  } else if (result.status === 'cancelled') {
+    report('Compartir cancelado.', 'saving');
+  } else if (result.status === 'downloaded-copied') {
+    report('Imagen descargada y texto copiado para compartir.', 'success');
+  } else if (result.status === 'copied') {
+    report('Ticket copiado. Puede pegarlo en la conversación de WhatsApp.', 'success');
+  } else {
+    window.prompt('Copie este ticket para compartirlo:', text);
+    report(result.downloaded
+      ? 'Imagen descargada. Puede acompañarla con el texto mostrado.'
+      : 'Copie el texto mostrado para compartir el ticket.', 'saving');
   }
 }
 
@@ -564,6 +719,8 @@ async function printCurrentReceipt(event) {
 }
 
 function showReceipt() {
+  setActiveNavigation(null);
+  $('customersView').hidden = true;
   $('saleView').hidden = true;
   $('adminView').hidden = true;
   $('encargosView').hidden = true;
@@ -571,6 +728,22 @@ function showReceipt() {
   const bar = $('mobileCartBar');
   if (bar) bar.hidden = true;
   renderReceipt();
+}
+
+function renderReceiptProducts(body, lines) {
+  for (const { product, items } of D.groupReceiptLines(lines)) {
+    const group = el('div', 'receipt-product');
+    group.append(el('strong', 'receipt-product-name', product));
+    for (const item of items) {
+      const row = el('div', 'receipt-line');
+      row.append(
+        el('span', null, D.formatUnitPriceSummary(item)),
+        el('span', null, D.formatUSD(D.computeLineTotal(item.unitPriceCents, item.quantity))),
+      );
+      group.append(row);
+    }
+    body.append(group);
+  }
 }
 
 function renderReceipt() {
@@ -584,13 +757,7 @@ function renderReceipt() {
   body.append(el('p', 'muted', `Fecha: ${r.savedAt}`));
   if (r.clientName) body.append(el('p', 'muted', `Cliente: ${r.clientName}`));
   body.append(el('p', 'receipt-key', 'Cantidad # Talla'));
-  for (const line of r.lines) {
-    const row = el('div', 'receipt-line');
-    const desc = el('span', null, `${line.product} · ${line.quantity} # ${line.size} · Unitario ${D.formatUSD(line.unitPriceCents)}`);
-    const price = el('span', null, D.formatUSD(D.computeLineTotal(line.unitPriceCents, line.quantity)));
-    row.append(desc, price);
-    body.append(row);
-  }
+  renderReceiptProducts(body, r.lines);
   const sub = el('div', 'receipt-line');
   sub.append(el('span', null, 'Subtotal'), el('span', null, D.formatUSD(r.subtotalCents)));
   body.append(sub);
@@ -619,51 +786,21 @@ function localSaleDisplay(record) {
   return { folio, date, client, total };
 }
 
-function localSaleTicketData(record) {
+function localSaleForDetail(record) {
   const serverSale = record.serverResponse;
-  if (serverSale?.items) {
-    return {
-      key: printKey('sale', serverSale.id || record.id),
-      ticketData: {
-        title: serverSale.folio ? `Folio ${serverSale.folio}` : 'Ticket',
-        lines: serverSale.items.map((it) => ({
-          product: it.productName,
-          size: it.size,
-          quantity: it.quantity,
-          unitPriceCents: it.unitPriceCents,
-          lineTotalCents: D.computeLineTotal(it.unitPriceCents, it.quantity),
-        })),
-        subtotalCents: serverSale.subtotalCents,
-        discountCents: serverSale.discountCents,
-        totalCents: serverSale.totalCents,
-        folio: serverSale.folio,
-        clientName: serverSale.clientName,
-        date: serverSale.serverTs ? new Date(serverSale.serverTs).toLocaleString('es') : undefined,
-      },
-    };
-  }
-
+  if (serverSale?.items) return { ...serverSale, id: serverSale.id || record.id };
   const payload = record.payload;
   const subtotal = D.computeSubtotal(payload.lines || []);
   const discount = payload.discountCents || 0;
   return {
-    key: printKey('sale', payload.id || record.id),
-    ticketData: {
-      title: 'Ticket pendiente',
-      lines: (payload.lines || []).map((l) => ({
-        product: l.product,
-        size: l.size,
-        quantity: l.quantity,
-        unitPriceCents: l.unitPriceCents,
-        lineTotalCents: D.computeLineTotal(l.unitPriceCents, l.quantity),
-      })),
-      subtotalCents: subtotal,
-      discountCents: discount,
-      totalCents: D.computeTotal(subtotal, discount),
-      folio: null,
-      clientName: payload.clientName,
-      date: record.savedAt ? new Date(record.savedAt).toLocaleString('es') : undefined,
-    },
+    id: payload.id || record.id,
+    items: (payload.lines || []).map((line) => ({ ...line, productName: line.product })),
+    subtotalCents: subtotal,
+    discountCents: discount,
+    totalCents: D.computeTotal(subtotal, discount),
+    folio: null,
+    clientName: payload.clientName,
+    serverTs: record.savedAt || payload.clientTs,
   };
 }
 
@@ -672,23 +809,6 @@ function showLocalSalesStatus(message, type = 'saving') {
   node.hidden = !message;
   node.className = `status-text ${type}`;
   node.textContent = message || '';
-}
-
-async function printLocalSaleRecord(record, button) {
-  const { key, ticketData } = localSaleTicketData(record);
-  showLocalSalesStatus('Conectando con la impresora… Por favor espera.', 'saving');
-  const result = await runPrintWithSafety({
-    key,
-    button,
-    status: showLocalSalesStatus,
-    print: () => Printer.printReceipt(ticketData),
-  });
-  if (result.canceled) return;
-  if (result.ok) {
-    showLocalSalesStatus('✅ Copia impresa correctamente.', 'success');
-  } else {
-    showLocalSalesStatus(`No se pudo imprimir. Revisa la impresora e intenta de nuevo. Detalle: ${result.reason}`, 'failure');
-  }
 }
 
 function renderLocalSales(records) {
@@ -707,7 +827,7 @@ function renderLocalSales(records) {
       el('span', 'local-sale-meta', `${info.date}${info.client ? ` · ${info.client}` : ''}`),
       el('span', 'local-sale-total', D.formatUSD(info.total))
     );
-    btn.addEventListener('click', () => printLocalSaleRecord(record, btn));
+    btn.addEventListener('click', () => openSaleDetail(localSaleForDetail(record), { readOnly: true }));
     list.append(btn);
   }
 }
@@ -726,9 +846,132 @@ async function openLocalSalesDialog() {
   }
 }
 
+// ---------------- Navegación ----------------
+
+function closeNavigation(restoreFocus = false) {
+  const wasOpen = !$('sideNav').hidden;
+  $('sideNav').hidden = true;
+  $('navBackdrop').hidden = true;
+  $('navToggleBtn').setAttribute('aria-expanded', 'false');
+  $('navToggleBtn').setAttribute('aria-label', 'Abrir menú');
+  if (window.matchMedia?.('(min-width: 1100px)').matches) $('sideNav').hidden = false;
+  if (restoreFocus && wasOpen) $('navToggleBtn').focus();
+}
+
+function setActiveNavigation(id) {
+  closeNavigation();
+  $('saleHistoryView').hidden = id !== 'navHistoryBtn';
+  for (const key of ['navSalesBtn', 'navHistoryBtn', 'navEncargosBtn', 'navCustomersBtn', 'adminLink']) {
+    const button = $(key);
+    button.classList.toggle('active', key === id);
+    if (key === id) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+}
+
+// ---------------- Historial de ventas ----------------
+
+let historyNextBefore = null;
+let historyRequest = 0;
+let historyDetailRequest = 0;
+
+function showHistoryStatus(message, type = 'saving') {
+  const node = $('saleHistoryStatus');
+  node.hidden = !message;
+  node.className = `status-text ${type}`;
+  node.textContent = message || '';
+}
+
+async function readSellerSale(request, isCurrent) {
+  const result = await request(S.getSellerToken());
+  if (result.error?.code !== 'seller_token_required' || !isCurrent()) return result;
+  const token = askSellerToken();
+  return token ? request(token) : result;
+}
+
+async function viewHistorySale(id, button) {
+  const request = ++historyDetailRequest;
+  const page = historyRequest;
+  const isCurrent = () => request === historyDetailRequest && page === historyRequest && !$('saleHistoryView').hidden;
+  button.disabled = true;
+  try {
+    const result = await readSellerSale((token) => Api.fetchSale(id, token), isCurrent);
+    if (!isCurrent()) return;
+    if (result.ok && result.data?.sale) {
+      showHistoryStatus(null);
+      openSaleDetail(result.data.sale, { readOnly: true });
+    } else {
+      showHistoryStatus(result.error?.message || 'No se pudo abrir la venta.', 'failure');
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function loadSaleHistory(before = null) {
+  const request = ++historyRequest;
+  const isCurrent = () => request === historyRequest && !$('saleHistoryView').hidden;
+  const list = $('saleHistoryList');
+  const more = $('saleHistoryMoreBtn');
+  if (before === null) list.replaceChildren();
+  more.hidden = true;
+  showHistoryStatus('Cargando ventas…');
+  const result = await readSellerSale((token) => Api.fetchSalesHistory(before, token), isCurrent);
+  if (!isCurrent()) return;
+  if (!result.ok || !Array.isArray(result.data?.sales)) {
+    historyNextBefore = before;
+    more.textContent = 'Reintentar';
+    more.hidden = false;
+    showHistoryStatus(result.networkError
+      ? 'Sin conexión al servidor. Puede consultar las ventas de este dispositivo.'
+      : result.error?.message || 'No se pudo cargar el historial de ventas.', 'failure');
+    return;
+  }
+
+  for (const sale of result.data.sales) {
+    const button = el('button', 'local-sale-button');
+    button.type = 'button';
+    const date = new Date(sale.serverTs).toLocaleString('es');
+    button.append(
+      el('span', 'local-sale-title', `Folio ${sale.folio}`),
+      el('span', 'local-sale-meta', sale.status === 'voided' ? `${date} · Anulada` : date),
+      el('span', 'local-sale-total', D.formatUSD(sale.totalCents)),
+    );
+    button.addEventListener('click', () => viewHistorySale(sale.id, button));
+    list.append(button);
+  }
+  historyNextBefore = result.data.nextBefore;
+  more.textContent = 'Cargar más ventas';
+  more.hidden = historyNextBefore === null;
+  showHistoryStatus(list.childElementCount ? null : 'Todavía no hay ventas registradas.');
+}
+
+function showSaleHistory() {
+  setActiveNavigation('navHistoryBtn');
+  for (const id of ['saleView', 'encargosView', 'customersView', 'receiptView', 'adminView']) $(id).hidden = true;
+  window.scrollTo(0, 0);
+  $('saleHistoryTitle').focus({ preventScroll: true });
+  loadSaleHistory();
+}
+
+function showCustomersView() {
+  setActiveNavigation('navCustomersBtn');
+  $('saleView').hidden = true;
+  $('encargosView').hidden = true;
+  $('receiptView').hidden = true;
+  $('adminView').hidden = true;
+  $('customersView').hidden = false;
+  $('mobileCartBar').hidden = true;
+  state.clients = S.loadClients();
+  renderCustomersList();
+  loadClientsList();
+}
+
 // ---------------- Administración ----------------
 
 function showAdminLogin() {
+  setActiveNavigation('adminLink');
+  $('customersView').hidden = true;
   state.admin.authenticated = false;
   $('saleView').hidden = true;
   $('receiptView').hidden = true;
@@ -742,26 +985,22 @@ function showAdminLogin() {
 
 /** Regresa al panel principal (venta). Usado al salir de administración o cancelar el login. */
 function showSaleView() {
+  setActiveNavigation('navSalesBtn');
+  $('customersView').hidden = true;
   $('adminView').hidden = true;
   $('receiptView').hidden = true;
   $('encargosView').hidden = true;
   $('saleView').hidden = false;
-  $('navSalesBtn').classList.add('active');
-  $('navEncargosBtn').classList.remove('active');
-  $('navSalesBtn').setAttribute('aria-pressed', 'true');
-  $('navEncargosBtn').setAttribute('aria-pressed', 'false');
   renderCart();
 }
 
 function showEncargosView() {
+  setActiveNavigation('navEncargosBtn');
+  $('customersView').hidden = true;
   $('adminView').hidden = true;
   $('receiptView').hidden = true;
   $('saleView').hidden = true;
   $('encargosView').hidden = false;
-  $('navEncargosBtn').classList.add('active');
-  $('navSalesBtn').classList.remove('active');
-  $('navEncargosBtn').setAttribute('aria-pressed', 'true');
-  $('navSalesBtn').setAttribute('aria-pressed', 'false');
   const bar = $('mobileCartBar');
   if (bar) bar.hidden = true;
   loadEncargos();
@@ -859,24 +1098,34 @@ async function loadAdminSales() {
 // ---- Detalle de venta (diálogo) ----
 
 let saleDetailCache = null;
+let saleDetailReadOnly = true;
+let saleDetailShare = null;
 
-function openSaleDetail(sale) {
+function openSaleDetail(sale, { readOnly = false } = {}) {
   saleDetailCache = sale;
+  saleDetailReadOnly = readOnly;
+  const receipt = {
+    id: sale.id,
+    folio: sale.folio,
+    status: sale.status,
+    savedAt: sale.serverTs ? new Date(sale.serverTs).toLocaleString('es') : '',
+    clientName: sale.clientName,
+    lines: sale.items.map((item) => ({ ...item, product: item.productName })),
+    subtotalCents: sale.subtotalCents,
+    discountCents: sale.discountCents,
+    totalCents: sale.totalCents,
+  };
   const body = $('saleDetailBody');
   body.replaceChildren();
-  const when = new Date(sale.serverTs).toLocaleString('es');
-  body.append(el('p', 'muted', `Folio: ${sale.folio} · ${when}`));
+  const folio = sale.folio == null ? 'Pendiente de sincronizar' : `Folio ${sale.folio}`;
+  body.append(el('p', 'muted', [folio, receipt.savedAt].filter(Boolean).join(' · ')));
   if (sale.clientName) body.append(el('p', 'muted', `Cliente: ${sale.clientName}`));
-  if (sale.status === 'voided') body.append(el('p', 'void-reason', `ANULADA: ${sale.voidReason || 'sin motivo'}`));
-  body.append(el('div', 'receipt-sep', '-'.repeat(32)));
-  for (const item of sale.items) {
-    const line = el('div', 'receipt-line');
-    const desc = el('span', null, `${item.productName} · ${D.formatUnitPriceSummary(item)}`);
-    const price = el('span', null, D.formatUSD(D.computeLineTotal(item.unitPriceCents, item.quantity)));
-    line.append(desc, price);
-    body.append(line);
+  if (sale.status === 'voided') {
+    body.append(el('p', 'void-reason', readOnly ? 'Venta anulada' : `ANULADA: ${sale.voidReason || 'sin motivo'}`));
   }
-  body.append(el('div', 'receipt-sep', '-'.repeat(32)));
+  body.append(el('hr', 'receipt-sep'));
+  renderReceiptProducts(body, receipt.lines);
+  body.append(el('hr', 'receipt-sep'));
   const sub = el('div', 'receipt-line');
   sub.append(el('span', null, 'Subtotal'), el('span', null, D.formatUSD(sale.subtotalCents)));
   body.append(sub);
@@ -888,8 +1137,14 @@ function openSaleDetail(sale) {
   const total = el('div', 'receipt-line receipt-total');
   total.append(el('span', null, 'TOTAL'), el('span', null, D.formatUSD(sale.totalCents)));
   body.append(total);
+  for (const change of readOnly ? [] : sale.corrections || []) {
+    body.append(el('p', 'muted', `Corrección ${change.revision} · ${new Date(change.correctedAt).toLocaleString('es')}`));
+    body.append(el('p', 'muted', `Antes: ${D.formatUSD(change.before.totalCents)} · Después: ${D.formatUSD(change.after.totalCents)}`));
+  }
+  $('saleDetailEditBtn').hidden = readOnly || sale.status !== 'active' || !state.admin.csrf || Boolean(state.correction);
   showSaleDetailStatus(null);
   $('saleDetailDialog').showModal();
+  prepareSavedReceiptShare(receipt);
 }
 
 function showSaleDetailStatus(message, type = 'saving') {
@@ -899,28 +1154,58 @@ function showSaleDetailStatus(message, type = 'saving') {
   node.textContent = message || '';
 }
 
+async function prepareSavedReceiptShare(receipt) {
+  const preview = { receipt, file: null };
+  saleDetailShare = preview;
+  const button = $('saleDetailShareBtn');
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  try {
+    const { file } = await createReceiptPngFile(receipt);
+    preview.file = file;
+  } catch (error) {
+    console.error('No se pudo preparar la imagen del comprobante guardado:', error);
+  } finally {
+    if (saleDetailShare === preview) {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    }
+  }
+}
+
+async function shareSavedReceipt(event) {
+  const preview = saleDetailShare;
+  const button = event.currentTarget;
+  if (!preview || button.disabled) return;
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  try {
+    await shareReceipt(preview.receipt, preview.file, (message, type) => {
+      if (saleDetailShare === preview) showSaleDetailStatus(message, type);
+    });
+  } finally {
+    if (saleDetailShare === preview) {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    }
+  }
+}
+
 async function reprintFromDetail(event) {
-  if (!saleDetailCache) return;
+  const receipt = saleDetailShare?.receipt;
+  if (!receipt) return;
   showSaleDetailStatus('Conectando con la impresora… Por favor espera.', 'saving');
-  const s = saleDetailCache;
   const ticketData = {
-    title: `Folio ${s.folio}`,
-    lines: s.items.map((it) => ({
-      product: it.productName,
-      size: it.size,
-      quantity: it.quantity,
-      unitPriceCents: it.unitPriceCents,
-      lineTotalCents: D.computeLineTotal(it.unitPriceCents, it.quantity),
+    ...receipt,
+    title: receipt.folio == null ? 'Ticket pendiente' : `Folio ${receipt.folio}`,
+    lines: receipt.lines.map((line) => ({
+      ...line,
+      lineTotalCents: D.computeLineTotal(line.unitPriceCents, line.quantity),
     })),
-    subtotalCents: s.subtotalCents,
-    discountCents: s.discountCents,
-    totalCents: s.totalCents,
-    folio: s.folio,
-    clientName: s.clientName,
-    date: new Date(s.serverTs).toLocaleString('es'),
+    date: receipt.savedAt,
   };
   const result = await runPrintWithSafety({
-    key: printKey('sale', s.id),
+    key: printKey('sale', receipt.id),
     button: event?.currentTarget || $('saleDetailReprintBtn'),
     status: showSaleDetailStatus,
     print: () => Printer.printReceipt(ticketData),
@@ -1154,9 +1439,9 @@ async function saveCatalog() {
   showCatalogStatus('Guardando cambios en el servidor…', 'saving');
 
   const res = await Api.adminPutCatalog(state.admin.csrf, converted.catalog);
-  if (res.ok) {
+  if (res.ok && Array.isArray(res.data?.catalog)) {
     priceEditor = D.priceEditorFromCatalog(res.data.catalog);
-    state.catalog = res.data.catalog;
+    state.catalog = D.orderCatalogSizes(res.data.catalog);
     S.saveCatalog(state.catalog);
     renderCatalogEditor();
     renderCatalog();
@@ -1527,6 +1812,7 @@ async function printEncargosSummaryTicketAction(event) {
 async function loadClientsList() {
   state.clients = S.loadClients();
   if (state.customerSuggestionsEngaged) renderInlineCustomerSuggestions();
+  if (!$('customersView').hidden) renderCustomersList();
   try {
     const res = await Api.fetchClients();
     if (res.ok && Array.isArray(res.data?.clients)) {
@@ -1535,6 +1821,7 @@ async function loadClientsList() {
       }
       state.clients = S.loadClients();
       if (state.customerSuggestionsEngaged) renderInlineCustomerSuggestions();
+      if (!$('customersView').hidden) renderCustomersList();
     }
   } catch {
     /* offline */
@@ -1595,14 +1882,14 @@ function chooseCustomer(name) {
   S.rememberClient(name);
   state.clients = S.loadClients();
   loadClientsList();
+  $('finishBtn').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 function renderClientChips(filterText = '') {
   const container = $('clientChipsList');
   container.replaceChildren();
 
-  const query = (filterText || '').trim().toLocaleLowerCase('es');
-  const matched = state.clients.filter((c) => !query || c.toLocaleLowerCase('es').includes(query));
+  const matched = filterCustomerSuggestions(state.clients, filterText, 8);
 
   if (matched.length === 0) {
     container.append(el('p', 'muted', 'No hay clientes guardados que coincidan. Escribe el nombre arriba para usarlo.'));
@@ -1617,17 +1904,216 @@ function renderClientChips(filterText = '') {
   }
 }
 
+function renderCustomersList() {
+  const list = $('customersList');
+  list.replaceChildren();
+  const query = $('customerSearchInput').value.trim();
+  const matches = query ? filterCustomerSuggestions(state.clients, query) : state.clients;
+  // Si el cliente en edición desapareció del directorio, cancelar la edición
+  // (el filtro de búsqueda solo oculta la fila, no la descarta).
+  if (state.customerEditName && !state.clients.some((name) => name === state.customerEditName)) {
+    state.customerEditName = null;
+  }
+  if (!matches.length) {
+    list.append(el('li', 'muted', 'No hay clientes guardados que coincidan.'));
+    return;
+  }
+  for (const name of matches) {
+    if (state.customerEditName === name) {
+      list.append(renderCustomerEditRow(name));
+    } else {
+      list.append(renderCustomerDisplayRow(name));
+    }
+  }
+}
+
+function renderCustomerDisplayRow(name) {
+  const item = el('li', 'customer-list-item');
+  const label = el('span', 'customer-name', name);
+  const actions = el('div', 'customer-actions');
+  const editBtn = el('button', 'btn btn-small', 'Editar');
+  editBtn.type = 'button';
+  editBtn.setAttribute('aria-label', `Editar ${name}`);
+  editBtn.addEventListener('click', () => startCustomerEdit(name));
+  const deleteBtn = el('button', 'btn btn-small btn-danger-soft', 'Borrar');
+  deleteBtn.type = 'button';
+  deleteBtn.setAttribute('aria-label', `Borrar ${name}`);
+  deleteBtn.addEventListener('click', () => deleteCustomer(name, deleteBtn, editBtn));
+  actions.append(editBtn, deleteBtn);
+  item.append(label, actions);
+  return item;
+}
+
+function renderCustomerEditRow(name) {
+  const item = el('li', 'customer-list-item customer-list-item-editing');
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'customer-name-input';
+  input.value = name;
+  input.maxLength = 100;
+  input.setAttribute('aria-label', `Renombrar ${name}`);
+  const actions = el('div', 'customer-actions');
+  const saveBtn = el('button', 'btn btn-small btn-primary', 'Guardar');
+  saveBtn.type = 'button';
+  const cancelBtn = el('button', 'btn btn-small', 'Cancelar');
+  cancelBtn.type = 'button';
+  saveBtn.addEventListener('click', () => commitCustomerEdit(input.value, saveBtn, cancelBtn));
+  cancelBtn.addEventListener('click', cancelCustomerEdit);
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      commitCustomerEdit(input.value, saveBtn, cancelBtn);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelCustomerEdit();
+    }
+  });
+  actions.append(saveBtn, cancelBtn);
+  item.append(input, actions);
+  return item;
+}
+
+function startCustomerEdit(name) {
+  state.customerEditName = name;
+  renderCustomersList();
+  const input = document.querySelector('#customersList .customer-name-input');
+  if (input) input.focus();
+}
+
+function cancelCustomerEdit() {
+  state.customerEditName = null;
+  renderCustomersList();
+}
+
+async function commitCustomerEdit(rawName, saveBtn, cancelBtn) {
+  const oldName = state.customerEditName;
+  if (typeof oldName !== 'string') return;
+  const newName = String(rawName ?? '').trim();
+  if (!newName || newName.length > 100) {
+    showCustomerStatus('Escribí un nombre de hasta 100 caracteres.', 'failure');
+    return;
+  }
+  if (newName === oldName) {
+    state.customerEditName = null;
+    renderCustomersList();
+    return;
+  }
+  saveBtn.disabled = true;
+  cancelBtn.disabled = true;
+  try {
+    const res = await Api.putClient(oldName, newName);
+    if (!res.ok) {
+      if (res.networkError) {
+        showCustomerStatus('Necesitás conexión para editar clientes. Probá de nuevo cuando haya internet.', 'failure');
+      } else if (res.status === 409) {
+        showCustomerStatus(`Ya hay un cliente guardado con el nombre "${newName}". Si es un duplicado, borrá ese cliente en vez de renombrar.`, 'failure');
+      } else if (res.status === 404) {
+        S.forgetClient(oldName);
+        state.customerEditName = null;
+        state.clients = S.loadClients();
+        renderCustomersList();
+        showCustomerStatus('Ese cliente ya no estaba en la lista; lo quité de este dispositivo.', 'failure');
+      } else {
+        showCustomerStatus(res.error?.message || 'No se pudo renombrar el cliente.', 'failure');
+      }
+      return;
+    }
+    S.renameClient(oldName, res.data?.name || newName);
+    state.customerEditName = null;
+    state.clients = S.loadClients();
+    renderCustomersList();
+    showCustomerStatus('Cliente actualizado.', 'success');
+    loadClientsList();
+  } catch {
+    showCustomerStatus('No se pudo renombrar el cliente.', 'failure');
+  } finally {
+    saveBtn.disabled = false;
+    cancelBtn.disabled = false;
+  }
+}
+
+async function deleteCustomer(name, deleteBtn, editBtn) {
+  const confirmed = confirm(`¿Borrar a "${name}" del directorio? Las ventas y encargos ya registrados con ese nombre lo conservan tal cual.`);
+  if (!confirmed) return;
+  deleteBtn.disabled = true;
+  editBtn.disabled = true;
+  try {
+    const res = await Api.deleteClient(name);
+    if (!res.ok) {
+      if (res.networkError) {
+        showCustomerStatus('Necesitás conexión para borrar clientes. Probá de nuevo cuando haya internet.', 'failure');
+      } else if (res.status === 404) {
+        S.forgetClient(name);
+        if (state.customerEditName === name) state.customerEditName = null;
+        state.clients = S.loadClients();
+        renderCustomersList();
+        showCustomerStatus('Ese cliente ya no estaba en la lista; lo quité de este dispositivo.', 'failure');
+      } else {
+        showCustomerStatus(res.error?.message || 'No se pudo borrar el cliente.', 'failure');
+      }
+      return;
+    }
+    S.forgetClient(name);
+    if (state.customerEditName === name) state.customerEditName = null;
+    state.clients = S.loadClients();
+    renderCustomersList();
+    showCustomerStatus('Cliente borrado.', 'success');
+    loadClientsList();
+  } catch {
+    showCustomerStatus('No se pudo borrar el cliente.', 'failure');
+  } finally {
+    deleteBtn.disabled = false;
+    editBtn.disabled = false;
+  }
+}
+
+async function createCustomer(event) {
+  event.preventDefault();
+  const name = $('customerNameInput').value.trim();
+  if (!name || name.length > 100) {
+    showCustomerStatus('Escribí un nombre de hasta 100 caracteres.', 'failure');
+    return;
+  }
+  const button = $('createCustomerBtn');
+  button.disabled = true;
+  try {
+    const res = await Api.postClient(name);
+    if (!res.ok && !res.networkError) {
+      showCustomerStatus(res.error?.message || 'No se pudo guardar el cliente.', 'failure');
+      return;
+    }
+    S.rememberClient(res.ok ? res.data?.name || name : name);
+    state.clients = S.loadClients();
+    $('customerNameInput').value = '';
+    $('customerSearchInput').value = '';
+    renderCustomersList();
+    showCustomerStatus(res.ok ? 'Cliente guardado.' : 'Cliente guardado solo en este dispositivo. Volvé a guardarlo cuando tengas conexión para compartirlo.', 'success');
+    if (res.ok) loadClientsList();
+  } catch {
+    showCustomerStatus('No se pudo guardar el cliente.', 'failure');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function showCustomerStatus(message, type) {
+  const node = $('customerCreateStatus');
+  node.hidden = false;
+  node.className = `status-text ${type}`;
+  node.textContent = message;
+}
+
 // ---------------- Carga inicial ----------------
 
 async function loadCatalog() {
   const cached = S.loadCatalog();
   if (cached) {
-    state.catalog = cached;
+    state.catalog = D.orderCatalogSizes(cached);
     renderCatalog();
   }
   const res = await Api.fetchCatalog();
-  if (res.ok) {
-    state.catalog = res.data.catalog;
+  if (res.ok && Array.isArray(res.data?.catalog)) {
+    state.catalog = D.orderCatalogSizes(res.data.catalog);
     S.saveCatalog(state.catalog);
     state.online = true;
     renderCatalog();
@@ -1639,13 +2125,26 @@ async function loadCatalog() {
 }
 
 const THEME_COLORS = Object.freeze({ light: '#0f766e', dark: '#0f172a', eink: '#ffffff' });
+const THEME_ORDER = ['light', 'dark', 'eink'];
+const THEME_LABELS = Object.freeze({ light: 'Claro', dark: 'Noche', eink: 'E-ink' });
+const THEME_SYMBOLS = Object.freeze({ light: '☀️', dark: '🌙', eink: '📄' });
 
 function applyTheme(theme) {
   const selectedTheme = Object.hasOwn(THEME_COLORS, theme) ? theme : 'light';
+  const nextTheme = THEME_ORDER[(THEME_ORDER.indexOf(selectedTheme) + 1) % THEME_ORDER.length];
   document.documentElement.dataset.theme = selectedTheme;
   document.documentElement.classList.toggle('eink-mode', selectedTheme === 'eink');
-  $('themeSelect').value = selectedTheme;
+  $('themeButton').textContent = THEME_SYMBOLS[selectedTheme];
+  $('themeButton').setAttribute('aria-label', `Tema actual: ${THEME_LABELS[selectedTheme]}. Cambiar a ${THEME_LABELS[nextTheme]}`);
+  $('themeStatus').textContent = `Tema activo: ${THEME_LABELS[selectedTheme]}`;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLORS[selectedTheme]);
+}
+
+function cycleTheme() {
+  const currentTheme = document.documentElement.dataset.theme;
+  const nextTheme = THEME_ORDER[(THEME_ORDER.indexOf(currentTheme) + 1) % THEME_ORDER.length];
+  applyTheme(nextTheme);
+  S.saveTheme(nextTheme);
 }
 
 async function init() {
@@ -1681,28 +2180,68 @@ async function init() {
       triggerHaptic(10);
     });
   }
-  $('addLineBtn').addEventListener('click', () => {
-    if (state.selectedSize === null) return;
+  $('manualLineToggle').addEventListener('change', () => {
+    $('manualLineFields').hidden = !$('manualLineToggle').checked;
+    $('sizeGuidance').hidden = true;
+    updateAddPreview();
+  });
+  $('manualSizeInput').addEventListener('input', updateAddPreview);
+  $('manualPriceInput').addEventListener('input', updateAddPreview);
+  const addSelectedLine = (event) => {
+    const button = event.currentTarget;
     const product = state.catalog.find((p) => p.name === state.selectedCategory);
-    if (!product) return;
-    const price = product.sizes.find((s) => s.size === state.selectedSize)?.priceCents;
-    const line = { product: product.name, size: state.selectedSize, quantity: state.qty, unitPriceCents: price };
+    if (!product) {
+      (state.selectingTie ? $('tieVariantOptions') : $('categoryList')).querySelector('button')?.focus();
+      return;
+    }
+    const manual = $('manualLineToggle').checked;
+    const size = manual ? D.normalizeSizeInput($('manualSizeInput').value) : state.selectedSize;
+    if (size === null) {
+      $('sizeGuidance').textContent = manual ? 'Escribí una talla válida antes de agregar.' : 'Elegí una talla antes de agregar.';
+      $('sizeGuidance').hidden = false;
+      if (!manual) $('sizeChips').setAttribute('aria-invalid', 'true');
+      if (button.id === 'mobileAddLineBtn') {
+        (manual ? $('manualSizeInput') : $('sizeChips').querySelector('button'))?.focus();
+      }
+      return;
+    }
+    const price = manual ? D.parseSalePriceInput($('manualPriceInput').value)
+      : product.sizes.find((s) => s.size === size)?.priceCents;
+    if (manual && price === null) {
+      $('sizeGuidance').textContent = 'Escriba un precio válido de 0.00 a 10000.00 (máximo dos decimales).';
+      $('sizeGuidance').hidden = false;
+      $('manualPriceInput').focus();
+      return;
+    }
+    const line = { product: product.name, size, quantity: state.qty, unitPriceCents: price,
+      ...(manual ? { customPrice: true } : {}) };
     const v = D.validateLine(line);
     if (!v.ok) { showError('cartError', v.reason); return; }
-    const existing = state.cart.find((l) => l.product === line.product && l.size === line.size);
-    if (existing) existing.quantity = Math.min(99, existing.quantity + line.quantity);
-    else state.cart.push(line);
-    S.saveCart(state.cart);
+    const existing = state.cart.find((l) => l.product === line.product && l.size === line.size
+      && l.unitPriceCents === line.unitPriceCents && Boolean(l.customPrice) === manual);
+    if (existing) {
+      const updated = D.changeLineQuantity(existing, line.quantity);
+      if (!updated) { showError('cartError', 'La cantidad máxima por línea es 99.'); return; }
+      state.cart[state.cart.indexOf(existing)] = updated;
+    } else state.cart.push(line);
+    if (!state.correction) S.saveCart(state.cart);
     showError('cartError', null);
+    if (manual) {
+      $('manualSizeInput').value = '';
+      $('manualPriceInput').value = '';
+    }
 
     // Reset de cantidad para el siguiente producto y feedback táctil/visual
     setQuantity(1);
-    $('addLineBtn').classList.add('btn-pulse');
-    setTimeout(() => $('addLineBtn').classList.remove('btn-pulse'), 250);
+    $('sizeGuidance').hidden = true;
+    button.classList.add('btn-pulse');
+    setTimeout(() => button.classList.remove('btn-pulse'), 250);
     triggerHaptic(16);
 
     renderCart();
-  });
+  };
+  $('addLineBtn').addEventListener('click', addSelectedLine);
+  $('mobileAddLineBtn').addEventListener('click', addSelectedLine);
   $('discountInput').addEventListener('focus', function() {
     this.select();
   });
@@ -1726,21 +2265,20 @@ async function init() {
     $('shareReceiptBtn').removeAttribute('aria-busy');
     showPrintStatus(null);
     showShareStatus(null);
-    $('receiptView').hidden = true;
-    $('saleView').hidden = false;
-    renderCart();
+    showSaleView();
   });
-  // Observador para ocultar la barra flotante móvil en cuanto el botón "Finalizar venta" entra en pantalla
+  // Solo se oculta el acceso al carrito cuando Finalizar venta ya está al alcance.
   if (typeof IntersectionObserver !== 'undefined') {
     const finishBtn = $('finishBtn');
     if (finishBtn) {
       const observer = new IntersectionObserver((entries) => {
         for (const entry of entries) {
-          state.finishBtnVisible = entry.isIntersecting;
+          state.finishBtnVisible = entry.intersectionRatio >= 0.5;
         }
         updateMobileCartBar();
       }, {
-        threshold: 0.05,
+        rootMargin: '-72px 0px -118px 0px',
+        threshold: 0.5,
       });
       observer.observe(finishBtn);
     }
@@ -1758,11 +2296,8 @@ async function init() {
     input.type = isPassword ? 'text' : 'password';
     btn.textContent = isPassword ? '🙈' : '👁️';
   });
-  $('themeSelect').addEventListener('change', (event) => {
-    applyTheme(event.currentTarget.value);
-    S.saveTheme(event.currentTarget.value);
-  });
-  $('syncBtn').addEventListener('click', () => { state.online = navigator.onLine; renderStatus(); syncAll(); });
+  $('themeButton').addEventListener('click', cycleTheme);
+  $('syncBtn').addEventListener('click', () => syncAll({ announce: true }));
   $('pricesBtn').addEventListener('click', openPricesDialog);
   $('pricesFilter').addEventListener('change', renderPricesList);
   $('closePricesBtn').addEventListener('click', () => $('pricesDialog').close());
@@ -1788,6 +2323,7 @@ async function init() {
   });
   $('adminLogoutBtn').addEventListener('click', async () => {
     await Api.adminLogout(state.admin.csrf);
+    leaveSaleCorrection();
     state.admin.csrf = null;
     showSaleView();
   });
@@ -1818,7 +2354,15 @@ async function init() {
 
   // Detalle de venta (diálogo)
   $('saleDetailCloseBtn').addEventListener('click', () => $('saleDetailDialog').close());
+  $('saleDetailDialog').addEventListener('close', () => {
+    if (!$('saleDetailDialog').open) saleDetailShare = null;
+  });
   $('saleDetailReprintBtn').addEventListener('click', reprintFromDetail);
+  $('saleDetailShareBtn').addEventListener('click', shareSavedReceipt);
+  $('saleDetailEditBtn').addEventListener('click', () => {
+    if (saleDetailCache && !saleDetailReadOnly) editCompletedSale(saleDetailCache);
+  });
+  $('cancelSaleCorrectionBtn').addEventListener('click', leaveSaleCorrection);
 
   // Estado de conexión
   window.addEventListener('online', () => { state.online = true; renderStatus(); syncAll(); });
@@ -1827,9 +2371,38 @@ async function init() {
     if (!document.hidden) syncAll();
   });
 
-  // Navegación principal Encargos / Ventas
+  // Navegación principal; el menú móvil conserva Escape, foco y cierre exterior.
+  $('navToggleBtn').addEventListener('click', () => {
+    if (!$('sideNav').hidden) { closeNavigation(true); return; }
+    $('sideNav').hidden = false;
+    $('navBackdrop').hidden = false;
+    $('navToggleBtn').setAttribute('aria-expanded', 'true');
+    $('navToggleBtn').setAttribute('aria-label', 'Cerrar menú');
+    $('navCloseBtn').focus();
+  });
+  $('navCloseBtn').addEventListener('click', () => closeNavigation(true));
+  $('navBackdrop').addEventListener('click', () => closeNavigation(true));
+  document.addEventListener('keydown', (event) => {
+    if ($('navBackdrop').hidden) return;
+    if (event.key === 'Escape') closeNavigation(true);
+    if (event.key === 'Tab') {
+      const items = [...$('sideNav').querySelectorAll('button')];
+      const first = items[0];
+      const last = items.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+  });
+  window.matchMedia?.('(min-width: 1100px)').addEventListener?.('change', () => closeNavigation());
+  closeNavigation();
   $('navSalesBtn').addEventListener('click', showSaleView);
+  $('navHistoryBtn').addEventListener('click', showSaleHistory);
+  $('saleHistoryBtn').addEventListener('click', showSaleHistory);
+  $('saleHistoryMoreBtn').addEventListener('click', () => loadSaleHistory(historyNextBefore));
   $('navEncargosBtn').addEventListener('click', showEncargosView);
+  $('navCustomersBtn').addEventListener('click', showCustomersView);
+  $('createCustomerForm').addEventListener('submit', createCustomer);
+  $('customerSearchInput').addEventListener('input', renderCustomersList);
   $('newEncargoBtn').addEventListener('click', () => enterEncargoMode());
   $('saveAsEncargoBtn').addEventListener('click', saveCurrentCartAsEncargo);
   $('cancelEncargoModeBtn').addEventListener('click', exitEncargoMode);
@@ -1893,7 +2466,7 @@ async function renderAppVersion() {
     const res = await Api.fetchHealth();
     if (res.ok) serverVersion = res.data.version || '';
   } catch { /* sin conexión */ }
-  const swVersion = 'v20';
+  const swVersion = 'v25';
   const parts = [];
   if (serverVersion) parts.push(`v${serverVersion}`);
   parts.push(`cache ${swVersion}`);

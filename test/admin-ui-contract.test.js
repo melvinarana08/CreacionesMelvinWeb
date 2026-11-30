@@ -3,10 +3,38 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
+import * as S from '../public/storage.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const css = readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+
+test('la cabecera compacta agrupa los controles y deja una fila breve de estado', () => {
+  assert.match(html, /class="header-actions"[\s\S]*?id="themeButton"[\s\S]*?id="syncBtn"[\s\S]*?id="statusBar"/);
+  assert.match(css, /\.header-main\s*\{[^}]*align-items:\s*center/);
+});
+
+test('Agregar y Ver venta comparten una barra inferior dentro de Ventas', () => {
+  assert.match(html, /id="saleView"[\s\S]*?id="mobileCartBar"[^>]*>[\s\S]*?id="mobileAddLineBtn"[\s\S]*?id="mobileCartBtn"[\s\S]*?<\/main>/);
+});
+
+test('el menú permite consultar una venta y volver a compartir su ticket', () => {
+  assert.match(html, /id="navHistoryBtn"[^>]*>[^<]*Historial de ventas/);
+  assert.match(html, /id="saleDetailShareBtn"[^>]*>[^<]*Compartir/);
+});
+
+test('sync button remains accessible and announces progress and queue results without overlapping attempts', () => {
+  const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  assert.match(html, /id="syncBtn"[^>]*aria-label="Sincronizar"[^>]*aria-describedby="syncStatus"/);
+  assert.match(html, /id="syncStatus"[^>]*role="status"[^>]*aria-live="polite"/);
+  assert.match(css, /\.sync-status:not\(:empty\)/);
+  assert.match(app, /if \(syncing\) \{ retryAfterSync = true; return; \}/);
+  assert.match(app, /button\.disabled = true;[\s\S]*button\.setAttribute\('aria-busy', 'true'\)/);
+  assert.match(app, /finally \{[\s\S]*button\.removeAttribute\('aria-busy'\)/);
+  assert.match(app, /runPendingSync\(/);
+  assert.match(app, /syncResultMessage\(outcome, state\.pendingCount, conflicts/);
+});
 
 test('el feedback de catálogo es visible junto a los botones de guardado', () => {
   const statusAt = html.indexOf('id="catalogStatus"');
@@ -25,6 +53,97 @@ test('el alta de producto incluye selector de tallas y talla personalizada', () 
 
 test('el atributo hidden no puede ser anulado por estilos de vistas', () => {
   assert.match(css, /\[hidden\]\s*\{\s*display:\s*none\s*!important;/);
+});
+
+test('navigation exposes desktop sidebar and mobile dismissible drawer with protected admin entry', () => {
+  const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  for (const id of ['sideNav', 'navToggleBtn', 'navBackdrop', 'navCloseBtn', 'navSalesBtn', 'navEncargosBtn', 'navCustomersBtn', 'adminLink']) {
+    assert.ok(html.includes(`id="${id}"`), `missing navigation control ${id}`);
+  }
+  assert.match(html, /id="navToggleBtn"[^>]*aria-controls="sideNav"[^>]*aria-expanded="false"/);
+  assert.match(html, /id="sideNav"[^>]*aria-label="Navegación principal"/);
+  assert.match(css, /@media \(min-width: 1100px\)[\s\S]*\.side-nav/);
+  assert.match(css, /\.nav-backdrop/);
+  assert.match(app, /event\.key === 'Escape'[\s\S]*closeNavigation\(true\)/);
+  assert.match(app, /adminLink'\)\.addEventListener\('click', showAdminLogin\)/);
+  assert.match(app, /Api\.adminSession\(\)/);
+});
+
+test('customers view creates names through public API and local cache without altering sale free text', () => {
+  const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  for (const id of ['customersView', 'createCustomerForm', 'customerNameInput', 'customerCreateStatus', 'customerSearchInput', 'customersList']) {
+    assert.ok(html.includes(`id="${id}"`), `missing customer view ${id}`);
+  }
+  assert.match(app, /Api\.postClient\(name\)/);
+  assert.match(app, /S\.rememberClient\(res\.ok/);
+  assert.match(app, /Api\.fetchClients\(\)/);
+  assert.match(app, /filterCustomerSuggestions\(state\.clients, query\)/);
+  assert.match(html, /id="clientInput"[^>]*type="text"/);
+  assert.doesNotMatch(html, /id="customerPhoneInput"|id="customerAddressInput"/);
+});
+
+test('customers view edits and deletes directory entries with accessible names and confirmed delete', () => {
+  const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  const api = readFileSync(path.join(ROOT, 'public', 'api.js'), 'utf8');
+  const storage = readFileSync(path.join(ROOT, 'public', 'storage.js'), 'utf8');
+  const css = readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+
+  // Data layer
+  assert.match(api, /export const putClient = \(from, to\) => apiFetch\('\/api\/clients', \{ method: 'PUT', body: \{ from, to \} \}\)/);
+  assert.match(api, /export const deleteClient = \(name\) => apiFetch\(`\/api\/clients\?name=\$\{encodeURIComponent\(name\)\}`, \{ method: 'DELETE' \}\)/);
+  assert.match(storage, /export function forgetClient\(name\)/);
+  assert.match(storage, /export function renameClient\(oldName, newName\)/);
+
+  // Row with accessible Editar/Borrar actions per customer
+  assert.match(app, /setAttribute\('aria-label', `Editar \$\{name\}`\)/);
+  assert.match(app, /setAttribute\('aria-label', `Borrar \$\{name\}`\)/);
+  assert.match(app, /editBtn\.type = 'button'/);
+  assert.match(app, /deleteBtn\.type = 'button'/);
+
+  // Edit flow: inline input, Guardar/Cancelar, Enter/Escape, focus kept across re-renders
+  assert.match(app, /state\.customerEditName/);
+  assert.match(app, /input\.maxLength = 100/);
+  assert.match(app, /Guarden|'Guardar'/);
+  assert.match(app, /'Cancelar'/);
+  assert.match(app, /event\.key === 'Enter'[\s\S]{0,200}commitCustomerEdit/);
+  assert.match(app, /event\.key === 'Escape'/);
+  assert.match(app, /input\.focus\(\)/);
+
+  // Save: server-confirmed only, then local rename
+  assert.match(app, /Api\.putClient\(oldName, newName\)/);
+  assert.match(app, /S\.renameClient\(oldName/);
+  assert.match(app, /success.*Cliente actualizado\.|"Cliente actualizado\."|'Cliente actualizado\.'/);
+  assert.match(app, /duplicado, borrá ese cliente en vez de renombrar/);
+  assert.match(app, /Necesitás conexión para editar clientes/);
+
+  // 404: server confirms the customer is absent, so the stale local entry is dropped
+  assert.match(
+    app,
+    /res\.status === 404\) \{\s*S\.forgetClient\(oldName\);\s*state\.customerEditName = null;\s*state\.clients = S\.loadClients\(\);\s*renderCustomersList\(\);\s*showCustomerStatus\('Ese cliente ya no estaba en la lista; lo quité de este dispositivo\.', 'failure'\)/
+  );
+
+  // Delete: explicit confirmation that sales keep the name, server-first, then local forget
+  assert.match(app, /confirm\([\s\S]*ya registrados con ese nombre lo conservan/);
+  assert.match(app, /Api\.deleteClient\(name\)/);
+  assert.match(app, /S\.forgetClient\(name\)/);
+  assert.match(app, /Necesitás conexión para borrar clientes/);
+  // 404 on delete: same honest cleanup, no ghost name left in cm_clients
+  assert.match(
+    app,
+    /res\.status === 404\) \{\s*S\.forgetClient\(name\);\s*if \(state\.customerEditName === name\) state\.customerEditName = null;\s*state\.clients = S\.loadClients\(\);\s*renderCustomersList\(\);\s*showCustomerStatus\('Ese cliente ya no estaba en la lista; lo quité de este dispositivo\.', 'failure'\)/
+  );
+
+  // In-flight buttons disabled inside try, re-enabled in finally
+  assert.match(app, /[\s\S]*deleteBtn\.disabled = true;/);
+  assert.match(app, /finally \{[\s\S]{0,200}deleteBtn\.disabled = false;/);
+
+  // Status reported through the single existing region
+  assert.match(app, /function showCustomerStatus\(message, type\) \{[\s\S]{0,300}\$\('customerCreateStatus'\)/);
+
+  // Responsive flex rows with 44px touch targets, long names wrap
+  assert.match(css, /\.customer-list-item \{[\s\S]{0,300}display:\s*flex/);
+  assert.match(css, /\.customer-list-item \.customer-actions \.btn \{[^}]*min-height:\s*44px/);
+  assert.match(css, /overflow-wrap:\s*anywhere/);
 });
 
 test('el login verifica que la cookie de sesión quedó activa antes de abrir administración', () => {
@@ -48,8 +167,9 @@ test('salir de administración regresa al panel de venta y el login permite volv
 
 test('el producto seleccionado queda resaltado y expone su estado accesible', () => {
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
-  assert.match(app, /state\.selectedCategory === product\.name[^\n]*selected/);
-  assert.match(app, /aria-pressed[^\n]*state\.selectedCategory === product\.name/);
+  assert.match(app, /const active = choice\.variants \? state\.selectingTie : state\.selectedCategory === choice\.name/);
+  assert.match(app, /active \? ' selected' : ''/);
+  assert.match(app, /setAttribute\('aria-pressed', String\(active\)\)/);
   assert.match(css, /\.category-list \.btn\.selected/);
 });
 
@@ -133,15 +253,32 @@ test('barra móvil y layout tablet usan columnas seguras sin solaparse en paisaj
   assert.match(css, /\.qty-btn\s*\{[\s\S]*min-width:\s*48px/);
 });
 
-test('service worker y app están alineados en caché v20 y precargan el shell cambiado', () => {
+test('service worker y app están alineados en caché v25 y precargan el shell cambiado', () => {
   const sw = readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
-  assert.match(sw, /cm-sales-v20/);
+  assert.match(sw, /cm-sales-v25/);
+  assert.doesNotMatch(sw, /cm-sales-v24/);
+  assert.match(sw, /keys\.filter\(\(k\) => k !== CACHE\).*caches\.delete\(k\)/);
+  for (const asset of ['/', '/index.html', '/styles.css', '/app.js']) assert.ok(sw.includes(`'${asset}'`));
   assert.match(sw, /'\/ui-interactions\.js'/);
   assert.match(sw, /'\/receipt-image\.js'/);
-  assert.match(app, /swVersion = 'v20'/);
+  assert.match(app, /swVersion = 'v25'/);
+  assert.doesNotMatch(app, /swVersion = 'v24'/);
   assert.match(app, /from '\.\/ui-interactions\.js'/);
   assert.match(app, /from '\.\/receipt-image\.js'/);
+});
+
+test('correction reuses sale cart without writing offline queue or creating a sale', () => {
+  const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  const api = readFileSync(path.join(ROOT, 'public', 'api.js'), 'utf8');
+  assert.match(html, /id="saleDetailEditBtn"[^>]*hidden/);
+  assert.match(html, /id="cancelSaleCorrectionBtn"[^>]*hidden/);
+  assert.match(app, /sale\.status !== 'active'/);
+  assert.match(app, /state\.cart = sale\.items\.map/);
+  assert.match(app, /if \(state\.correction\) return saveSaleCorrection\(\)/);
+  assert.match(app, /if \(!state\.correction\) S\.saveCart\(state\.cart\)/);
+  assert.match(app, /Api\.adminCorrectSale\(state\.admin\.csrf/);
+  assert.match(api, /adminCorrectSale = \(csrf, id, correction\)/);
 });
 
 test('selector de venta presenta cantidad antes de talla y exige talla explícita', () => {
@@ -149,17 +286,21 @@ test('selector de venta presenta cantidad antes de talla y exige talla explícit
   const sizeAt = html.indexOf('id="sizeStepLabel"');
   const addAt = html.indexOf('id="addLineBtn"');
   assert.ok(quantityAt >= 0 && quantityAt < sizeAt && sizeAt < addAt);
-  assert.match(html, /id="addLineBtn"[^>]*disabled/);
+  assert.doesNotMatch(html, /id="addLineBtn"[^>]*disabled/);
+  assert.match(html, /id="sizeGuidance"[^>]*role="status"[^>]*aria-live="polite"[^>]*hidden/);
+  assert.match(html, /id="sizeChips"[^>]*aria-describedby="sizeGuidance"/);
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
   assert.match(app, /state\.selectedSize = null/);
   assert.doesNotMatch(app, /state\.selectedSize = product\.sizes\[0\]\.size/);
   assert.doesNotMatch(app, /state\.selectedSize = s\.size;\s*state\.qty = 1/);
-  assert.match(app, /addLineBtn'\)\.disabled = state\.selectedSize === null/);
+  assert.match(app, /if \(size === null\) \{[\s\S]*sizeGuidance'\)\.hidden = false/);
+  assert.match(app, /sizeGuidance'\)\.hidden = true/);
+  assert.match(app, /finishBtn'\)\.scrollIntoView/);
   const chipHandler = app.match(/chip\.addEventListener\('click', \(\) => \{([\s\S]*?)\n    \}\);/)?.[1] || '';
   assert.match(chipHandler, /updateSizeChipSelection\(chips\.children, chip\)/);
   assert.doesNotMatch(chipHandler, /replaceChildren|openPicker|renderCatalog/);
   const presets = [...html.matchAll(/class="btn qty-preset" data-quantity="(\d+)"/g)].map((match) => Number(match[1]));
-  assert.deepEqual(presets, [1, 3, 5, 12]);
+  assert.deepEqual(presets, [3, 6, 9, 12]);
   assert.match(app, /function setQuantity\(value\)/);
   assert.match(app, /updateQuantityControls/);
   assert.match(css, /\.qty-preset\s*\{[^}]*min-height:\s*44px/s);
@@ -185,7 +326,7 @@ test('comprobante prepara PNG, evita compartir en paralelo y conserva respaldos'
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
   assert.match(app, /createReceiptPngFile\(receipt\)/);
   assert.match(app, /receiptImageToken/);
-  assert.match(app, /if \(!state\.receipt \|\| state\.sharingReceipt\) return/);
+  assert.match(app, /if \(!state\.receipt \|\| state\.receiptImagePreparing \|\| state\.sharingReceipt\) return/);
   assert.match(app, /navigator\.canShare\(payload\)/);
   assert.match(app, /navigator\.share\(payload\)/);
   assert.match(app, /navigator\.clipboard\.writeText\(value\)/);
@@ -288,20 +429,80 @@ test('login admin tiene frontera de formulario y conserva current-password', () 
   assert.match(app, /adminLogin'\)\.addEventListener\('submit'[\s\S]*event\.preventDefault\(\)/);
 });
 
-test('selector de tema aplica claro, noche y e-ink sin mezclar restricciones', () => {
-  assert.match(html, /<label class="theme-control" for="themeSelect"><span>Tema<\/span>/);
-  for (const value of ['light', 'dark', 'eink']) assert.ok(html.includes(`value="${value}"`));
+test('los botones principales conservan texto accesible junto a iconos decorativos', () => {
+  for (const [id, icon, label] of [
+    ['addLineBtn', '＋', 'Agregar'],
+    ['syncBtn', '↻', 'Sincronizar'],
+    ['finishBtn', '✓', 'Finalizar venta'],
+  ]) {
+    const button = html.match(new RegExp(`<button[^>]*id="${id}"[^>]*>(.*?)<\\/button>`))?.[1] || '';
+    assert.match(button, new RegExp(`<span aria-hidden="true">${icon}<\\/span>`));
+    assert.ok(button.includes(label), `${id} must keep its visible label`);
+  }
+  const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  assert.match(app, /finishBtnLabel'\)\.textContent = state\.correction \? 'Guardar corrección' : 'Finalizar venta'/);
+});
+
+test('un botón de tema recorre los tres modos, informa el activo y conserva persistencia e-ink', () => {
+  assert.match(html, /<button[^>]*id="themeButton"[^>]*aria-label="Tema actual: Claro\. Cambiar a Noche"[^>]*>☀️<\/button>/);
+  assert.match(html, /id="themeStatus"[^>]*role="status"[^>]*aria-live="polite"/);
+  assert.doesNotMatch(html, /id="themeSelect"/);
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
   assert.match(app, /applyTheme\(S\.loadTheme\(\)\)/);
-  assert.match(app, /document\.documentElement\.dataset\.theme = selectedTheme/);
-  assert.match(app, /classList\.toggle\('eink-mode', selectedTheme === 'eink'\)/);
-  assert.match(app, /meta\[name="theme-color"\]/);
-  assert.match(app, /S\.saveTheme\(event\.currentTarget\.value\)/);
+  assert.match(app, /themeButton'\)\.addEventListener\('click', cycleTheme\)/);
   assert.match(app, /contains\('eink-mode'\)\) return/);
   assert.match(css, /:root\[data-theme="dark"\]/);
-  assert.match(css, /\.theme-control select[^}]*min-height:\s*44px/);
+  assert.match(css, /\.header-actions \.btn[^}]*min-width:\s*44px;\s*min-height:\s*44px/);
+  assert.match(css, /\.eink-mode \.theme-control\s*\{[^}]*filter:\s*grayscale\(1\)/);
+  assert.match(css, /\.app-header \.theme-control:focus-visible[^}]*outline:/);
+  assert.match(css, /\.eink-mode \.app-header \.theme-control:focus-visible[^}]*outline-color: #000/);
+  assert.match(css, /grid-template-areas: "brand actions" "status status"/);
   assert.match(css, /\.eink-mode, \.eink-mode body/);
   assert.match(css, /\.eink-mode[\s\S]*border:\s*2px solid #000/);
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   assert.match(css, /@media\s*\(forced-colors:\s*active\)/);
+
+  const themeCode = app.split('const THEME_COLORS = ')[1]?.split('async function init()')[0];
+  assert.ok(themeCode, 'theme behavior must remain available before initialization');
+  const button = { textContent: '', setAttribute(key, value) { this[key] = value; } };
+  const status = { textContent: '' };
+  const meta = { setAttribute(key, value) { this[key] = value; } };
+  const classes = new Set();
+  const document = {
+    documentElement: { dataset: {}, classList: {
+      toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); },
+    } },
+    querySelector() { return meta; },
+  };
+  const storage = new Map();
+  const store = {
+    getItem(key) { return storage.get(key) ?? null; },
+    setItem(key, value) { storage.set(key, String(value)); },
+    removeItem(key) { storage.delete(key); },
+  };
+  const themeStorage = { saveTheme: (theme) => S.saveTheme(theme, store), loadTheme: () => S.loadTheme(store) };
+  const { applyTheme, cycleTheme } = runInNewContext(
+    `const THEME_COLORS = ${themeCode}; ({ applyTheme, cycleTheme })`,
+    { document, S: themeStorage, $: (id) => ({ themeButton: button, themeStatus: status })[id] },
+  );
+  store.setItem('cm_eink_mode', 'true');
+  applyTheme(themeStorage.loadTheme());
+  for (const [current, next, color, eink] of [
+    ['E-ink', 'Claro', '#0f766e', false],
+    ['Claro', 'Noche', '#0f172a', false],
+    ['Noche', 'E-ink', '#ffffff', true],
+    ['E-ink', 'Claro', '#0f766e', false],
+  ]) {
+    assert.equal(button.textContent, { Claro: '☀️', Noche: '🌙', 'E-ink': '📄' }[current]);
+    assert.equal(button['aria-label'], `Tema actual: ${current}. Cambiar a ${next}`);
+    assert.equal(status.textContent, `Tema activo: ${current}`);
+    cycleTheme();
+    assert.equal(button.textContent, { Claro: '☀️', Noche: '🌙', 'E-ink': '📄' }[next]);
+    assert.equal(meta.content, color);
+    assert.equal(classes.has('eink-mode'), eink);
+    assert.equal(themeStorage.loadTheme(), document.documentElement.dataset.theme);
+    assert.equal(store.getItem('cm_eink_mode'), eink ? 'true' : 'false');
+  }
+  applyTheme('invalid');
+  assert.equal(button.textContent, '☀️');
 });

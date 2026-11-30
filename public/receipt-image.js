@@ -1,6 +1,8 @@
 // receipt-image.js — modelo y render PNG de comprobantes, sin dependencias.
 'use strict';
 
+import { groupReceiptLines } from './domain.js';
+
 const DEFAULTS = Object.freeze({
   width: 720,
   minWidth: 320,
@@ -104,14 +106,18 @@ export function buildReceiptLayout(receipt, options = {}) {
   addText('Creaciones Melvin', { size: config.titleFontSize, weight: '700', align: 'center' });
   addText('COMPROBANTE DE VENTA', { weight: '700', align: 'center', gap: config.sectionGap });
   addText(receipt.folio != null ? `Folio: ${receipt.folio}` : 'Estado: Pendiente de sincronizar', { weight: '700' });
+  if (receipt.status === 'voided') addText('VENTA ANULADA', { weight: '700' });
   if (receipt.savedAt) addText(`Fecha: ${receipt.savedAt}`, { size: config.smallFontSize });
   if (receipt.clientName) addText(`Cliente: ${receipt.clientName}`, { size: config.smallFontSize });
   addRule();
   addText('Producto · Cantidad # Talla', { size: config.smallFontSize, weight: '700' });
 
-  for (const line of receipt.lines) {
-    addText(`${line.product} · ${line.quantity} # ${line.size}`, { weight: '700', gap: 5 });
-    addPair(`Unitario ${money(line.unitPriceCents)}`, `Importe ${money(line.unitPriceCents * line.quantity)}`);
+  for (const [index, { product, items }] of groupReceiptLines(receipt.lines).entries()) {
+    if (index > 0) addRule();
+    addText(product, { weight: '700', gap: 5 });
+    for (const line of items) {
+      addPair(`${line.quantity} # ${line.size} · ${money(line.unitPriceCents)} c/u`, money(line.unitPriceCents * line.quantity));
+    }
   }
   addRule();
   addPair('Subtotal', money(receipt.subtotalCents));
