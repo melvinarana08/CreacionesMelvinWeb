@@ -34,7 +34,7 @@ export function parseSalePriceInput(text) {
 }
 
 export function formatAddPreview(product, size, quantity) {
-  return product && size !== null ? `${product} ${quantity} # ${size}` : 'Elegí una talla para agregar';
+  return product && size !== null ? `${saleProductLabel(product)} ${quantity} # ${size}` : 'Elegí una talla para agregar';
 }
 
 /** Ajusta una línea sin mutarla ni sobrepasar el límite de 1–99. */
@@ -173,7 +173,7 @@ export function groupReceiptLines(lines) {
     if (!groups.has(line.product)) groups.set(line.product, []);
     groups.get(line.product).push(line);
   }
-  return [...groups].map(([product, items]) => ({ product, items }));
+  return [...groups].map(([name, items]) => ({ product: saleProductLabel(name), items }));
 }
 
 /** Construye el texto plano de un comprobante para compartirlo sin depender del DOM. */
@@ -184,10 +184,12 @@ export function formatShareTicket(receipt) {
     'COMPROBANTE DE VENTA',
     receipt.folio != null ? `Folio: ${receipt.folio}` : 'Estado: Pendiente de sincronizar',
   ];
+  if (receipt.status === 'voided') rows.push('VENTA ANULADA');
   if (receipt.savedAt) rows.push(`Fecha: ${receipt.savedAt}`);
   if (receipt.clientName) rows.push(`Cliente: ${receipt.clientName}`);
   rows.push('', 'Producto · Cantidad # Talla');
-  for (const { product, items } of groupReceiptLines(receipt.lines)) {
+  for (const [index, { product, items }] of groupReceiptLines(receipt.lines).entries()) {
+    if (index > 0) rows.push('');
     rows.push(product);
     for (const line of items) {
       const lineTotal = computeLineTotal(line.unitPriceCents, line.quantity);
@@ -306,18 +308,56 @@ export function createProductEditor(nameInput, selectedSizes, existingEditor = [
 
 const STANDARD_SIZE_ORDER = new Map([...STANDARD_SIZE_LABELS.values()].map((size, index) => [size, index]));
 
+function letterSizeOrder(size) {
+  const extended = /^([2-9]|[1-9]\d+)xl$/i.exec(String(size));
+  if (extended) {
+    const multiple = Number(extended[1]);
+    if (Number.isSafeInteger(multiple)) return multiple + 3;
+  }
+  return size === 'Otro' ? Number.MAX_SAFE_INTEGER : STANDARD_SIZE_ORDER.get(size);
+}
+
 export function compareSizes(a, b) {
+  a = normalizeSizeInput(a) ?? a;
+  b = normalizeSizeInput(b) ?? b;
   if (typeof a === 'number' && typeof b === 'number') return a - b;
   if (typeof a === 'number') return -1;
   if (typeof b === 'number') return 1;
-  const ai = STANDARD_SIZE_ORDER.get(a);
-  const bi = STANDARD_SIZE_ORDER.get(b);
+  const ai = letterSizeOrder(a);
+  const bi = letterSizeOrder(b);
   if (ai !== undefined || bi !== undefined) {
     if (ai === undefined) return 1;
     if (bi === undefined) return -1;
     return ai - bi;
   }
   return String(a).localeCompare(String(b), 'es', { sensitivity: 'base', numeric: true });
+}
+
+export function orderCatalogSizes(catalog) {
+  return catalog.map((product) => ({
+    ...product,
+    sizes: [...product.sizes].sort((a, b) => compareSizes(a.size, b.size)),
+  }));
+}
+
+export function saleProductChoices(catalog) {
+  const find = (name) => catalog.find((product) => product.name.toLocaleLowerCase('es') === name);
+  const variants = [
+    { label: 'Infantil', product: find('corbata infantil') ?? find('corbata infatil') },
+    { label: 'Juvenil', product: find('corbata juvenil') },
+  ].filter((variant) => variant.product);
+  const ties = new Set(variants.map((variant) => variant.product));
+  let grouped = false;
+  return catalog.flatMap((product) => {
+    if (!ties.has(product)) return [{ name: product.name, product }];
+    if (grouped) return [];
+    grouped = true;
+    return [{ name: 'Corbata', variants }];
+  });
+}
+
+export function saleProductLabel(name) {
+  return name?.toLocaleLowerCase('es') === 'corbata infatil' ? 'Corbata Infantil' : name;
 }
 
 /** Elimina un producto del modelo editable, validando que el catálogo conserve al menos 1 producto. */

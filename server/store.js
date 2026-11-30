@@ -240,6 +240,19 @@ function hydrate(db, row) {
   };
 }
 
+/** Resumen de ventas para el panel de consulta, sin metadatos de administración. */
+export function listSaleHistory(db, { before, limit }) {
+  const where = before === null ? '' : 'WHERE folio < ?';
+  const params = before === null ? [limit + 1] : [before, limit + 1];
+  const sales = db.prepare(
+    'SELECT id, folio, server_ts AS serverTs, status, total_cents AS totalCents FROM sales ' +
+    where + ' ORDER BY folio DESC LIMIT ?'
+  ).all(...params);
+  const hasMore = sales.length > limit;
+  if (hasMore) sales.pop();
+  return { sales, nextBefore: hasMore ? sales.at(-1).folio : null };
+}
+
 /** Lista ventas (más recientes primero), con líneas. */
 export function listSales(db, { status = null, limit = 100 } = {}) {
   const params = [];

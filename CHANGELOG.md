@@ -4,6 +4,13 @@ Todas las fechas en hora local del autor. Formato inspirado en [Keep a Changelog
 
 ## [Unreleased]
 
+### Ventas móviles e historial
+
+- Cabecera compacta y barra móvil con **Agregar** y **Ver venta**.
+- Selector **Corbata** con variantes Infantil y Juvenil. Se conserva la identidad de catálogo de cada variante y se ordenan las tallas en la interfaz.
+- **Historial de ventas** disponible desde Ventas y el menú con acceso de lectura. Los comprobantes guardados se pueden compartir o reimprimir, con separación entre productos.
+- Caché de la PWA actualizada a `cm-sales-v25`. Configuración de cookie segura por host para combinar LAN y HTTPS.
+
 ### Directorio de clientes: editar y borrar
 - **Editar** y **Borrar** por cliente en la vista Clientes: renombrar en línea (con Guardar/Cancelar, Enter/Escape y foco en el campo) y borrado con confirmación explícita que informa que las ventas y encargos ya registrados conservan ese nombre.
 - Alcance limitado al directorio: solo cambian la tabla `clients` y la lista local `cm_clients`; el historial de ventas y encargos nunca se reescribe para satisfacer una edición del directorio.

@@ -3,6 +3,30 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as D from '../public/domain.js';
 
+test('las corbatas se agrupan en el selector y cada opción conserva su producto y precio', () => {
+  const infantil = { name: 'Corbata Infantil', sizes: [{ size: 'Otro', priceCents: 200 }] };
+  const juvenil = { name: 'Corbata Juvenil', sizes: [{ size: 'Otro', priceCents: 350 }] };
+  const corbatin = { name: 'Corbatín', sizes: [{ size: 'Otro', priceCents: 225 }] };
+  const choices = D.saleProductChoices([juvenil, corbatin, infantil]);
+  assert.deepEqual(choices, [
+    { name: 'Corbata', variants: [{ label: 'Infantil', product: infantil }, { label: 'Juvenil', product: juvenil }] },
+    { name: 'Corbatín', product: corbatin },
+  ]);
+  assert.deepEqual(D.saleProductChoices([corbatin]), [{ name: 'Corbatín', product: corbatin }]);
+  const legacy = { ...infantil, name: 'Corbata Infatil' };
+  assert.equal(D.saleProductChoices([legacy, juvenil])[0].variants[0].product, legacy);
+  assert.equal(D.saleProductLabel(legacy.name), 'Corbata Infantil');
+});
+
+test('el catálogo visible ordena tallas numéricas y letras sin alterar los precios ni el origen', () => {
+  const sizes = ['10XL', 'XL', 'Otro', 12, '2', 'M', '2XL', 'S', '4XL', 'L', '3XL']
+    .map((size, index) => ({ size, priceCents: 500 + index }));
+  const [product] = D.orderCatalogSizes([{ name: 'Camisa', sizes }]);
+  assert.deepEqual(product.sizes.map(({ size }) => size), ['2', 12, 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '10XL', 'Otro']);
+  assert.equal(product.sizes.find(({ size }) => size === '4XL').priceCents, 508);
+  assert.equal(sizes[0].size, '10XL');
+});
+
 test('cálculos de línea y totales', () => {
   assert.equal(D.computeLineTotal(650, 2), 1300);
   assert.equal(D.computeSubtotal([

@@ -175,6 +175,17 @@ test('venta térmica agrupa productos intercalados sin fusionar importes ni alte
   assert.ok(printableTicketLines(buildTicketBytes({ lines, subtotalCents: 3950, discountCents: 0, totalCents: 3950 })).every((row) => row.length <= 32));
 });
 
+test('buildTicketBytes separa los productos sin partir las tallas de un mismo grupo', () => {
+  const bytes = buildTicketBytes({ lines: [
+    { product: 'Camisa', size: 'S', quantity: 1, unitPriceCents: 100, lineTotalCents: 100 },
+    { product: 'Camisa', size: 'M', quantity: 1, unitPriceCents: 100, lineTotalCents: 100 },
+    { product: 'Short', size: 10, quantity: 1, unitPriceCents: 200, lineTotalCents: 200 },
+  ], subtotalCents: 400, discountCents: 0, totalCents: 400 });
+  const ticket = new TextDecoder().decode(bytes);
+  assert.doesNotMatch(ticket.slice(ticket.indexOf('Camisa'), ticket.indexOf('1 # M')), /-{32}/);
+  assert.match(ticket.slice(ticket.indexOf('1 # M'), ticket.indexOf('Short')), /-{32}/);
+});
+
 test('buildTicketBytes: incluye descuento cuando es mayor a cero', () => {
   const receipt = {
     lines: [{ product: 'Camisas', size: 10, quantity: 1, unitPriceCents: 600, lineTotalCents: 600 }],

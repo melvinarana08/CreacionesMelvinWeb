@@ -26,6 +26,7 @@ const $ = (id) => document.getElementById(id);
 const state = {
   catalog: [],
   selectedCategory: null,
+  selectingTie: false,
   selectedSize: null,
   qty: 1,
   cart: S.loadCart(),
@@ -64,12 +65,11 @@ function el(tag, className, text) {
 
 function updateMobileCartBar() {
   const bar = $('mobileCartBar');
-  if (!bar) return;
-  const isSaleVisible = !$('saleView').hidden;
-  // Se oculta si no hay prendas, si la venta no está activa, o si el botón "Finalizar venta" ya está visible en pantalla
-  const shouldShow = isSaleVisible && state.cart.length > 0 && !state.finishBtnVisible;
-  bar.hidden = !shouldShow;
-  if (shouldShow) {
+  bar.hidden = $('saleView').hidden;
+  const showCart = !bar.hidden && state.cart.length > 0 && !state.finishBtnVisible;
+  $('mobileCartInfo').hidden = !showCart;
+  $('mobileCartBtn').hidden = !showCart;
+  if (showCart) {
     const totalQty = state.cart.reduce((sum, l) => sum + l.quantity, 0);
     const subtotal = D.computeSubtotal(state.cart);
     const total = D.computeTotal(subtotal, state.discountCents);
@@ -88,7 +88,7 @@ function renderCart() {
   for (const line of D.groupLinesByProduct(state.cart)) {
     const li = el('li', 'cart-item');
     const info = el('div', 'cart-item-info');
-    info.append(el('div', 'cart-item-name', line.product), el('div', 'cart-item-sub', D.formatUnitPriceSummary(line)));
+    info.append(el('div', 'cart-item-name', D.saleProductLabel(line.product)), el('div', 'cart-item-sub', D.formatUnitPriceSummary(line)));
     const price = el('div', 'cart-item-price', D.formatUSD(D.computeLineTotal(line.unitPriceCents, line.quantity)));
     const controls = el('div', 'cart-item-controls');
     for (const [delta, label, symbol] of [[-1, 'Disminuir', '−'], [1, 'Aumentar', '+']]) {
@@ -167,20 +167,44 @@ function showCatalogStatus(message, type = 'saving') {
 function renderCatalog() {
   const list = $('categoryList');
   list.replaceChildren();
-  for (const product of state.catalog) {
-    const btn = el('button', 'btn' + (state.selectedCategory === product.name ? ' selected' : ''), product.name);
+  const choices = D.saleProductChoices(state.catalog);
+  const ties = choices.find((choice) => choice.variants)?.variants;
+  if (!ties) state.selectingTie = false;
+  for (const [index, choice] of choices.entries()) {
+    const active = choice.variants ? state.selectingTie : state.selectedCategory === choice.name;
+    const btn = el('button', 'btn' + (active ? ' selected' : ''), choice.name);
     btn.type = 'button';
-    btn.setAttribute('aria-pressed', String(state.selectedCategory === product.name));
+    btn.setAttribute('aria-pressed', String(active));
     btn.addEventListener('click', () => {
-      openPicker(product);
+      if (choice.variants && !state.selectingTie) state.selectedCategory = null;
+      state.selectingTie = Boolean(choice.variants);
+      if (choice.product) openPicker(choice.product);
       renderCatalog();
+      list.children[index]?.focus({ preventScroll: true });
     });
     list.append(btn);
   }
-  if (state.selectedCategory) {
-    const current = state.catalog.find((p) => p.name === state.selectedCategory);
-    if (current) openPicker(current, true);
+
+  const variantList = $('tieVariantOptions');
+  variantList.replaceChildren();
+  $('tieVariantPicker').hidden = !state.selectingTie;
+  if (state.selectingTie) {
+    for (const [index, { label, product }] of ties.entries()) {
+      const active = state.selectedCategory === product.name;
+      const button = el('button', 'btn' + (active ? ' selected' : ''), label);
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(active));
+      button.addEventListener('click', () => {
+        openPicker(product);
+        renderCatalog();
+        variantList.children[index]?.focus({ preventScroll: true });
+      });
+      variantList.append(button);
+    }
   }
+  const current = state.catalog.find((product) => product.name === state.selectedCategory);
+  if (current) openPicker(current, true);
+  else $('sizePicker').hidden = true;
 }
 
 function openPicker(product, keepSelection = false) {
@@ -196,7 +220,7 @@ function openPicker(product, keepSelection = false) {
   } else if (!product.sizes.some((s) => s.size === state.selectedSize)) {
     state.selectedSize = null;
   }
-  $('pickerTitle').textContent = `${product.name} — cantidad y talla`;
+  $('pickerTitle').textContent = `${D.saleProductLabel(product.name)} — cantidad y talla`;
   $('sizeGuidance').hidden = true;
   $('sizeChips').removeAttribute('aria-invalid');
   const chips = $('sizeChips');
@@ -279,8 +303,8 @@ function renderPricesList() {
 /** Abre la consulta de precios refrescando el catálogo desde el servidor cuando hay conexión. */
 async function openPricesDialog() {
   const res = await Api.fetchCatalog();
-  if (res.ok) {
-    state.catalog = res.data.catalog;
+  if (res.ok && Array.isArray(res.data?.catalog)) {
+    state.catalog = D.orderCatalogSizes(res.data.catalog);
     S.saveCatalog(state.catalog);
     state.online = true;
     renderCatalog();
@@ -331,13 +355,13 @@ function showSyncStatus(message, type) {
   node.className = `sync-status ${type || ''}`;
 }
 
-async function syncAll() {
+async function syncAll({ announce = false } = {}) {
   if (syncing) { retryAfterSync = true; return; }
   syncing = true;
   const button = $('syncBtn');
   button.disabled = true;
   button.setAttribute('aria-busy', 'true');
-  showSyncStatus('Revisando ventas pendientes…', 'saving');
+  if (announce) showSyncStatus('Revisando ventas pendientes…', 'saving');
   try {
     const records = await S.listPendingSales();
     const outcome = await runPendingSync({
@@ -363,7 +387,7 @@ async function syncAll() {
     else if (outcome.sent) state.online = true;
     renderStatus();
     const result = syncResultMessage(outcome, state.pendingCount, conflicts, outcome.networkFailed || (!navigator.onLine && !outcome.sent));
-    showSyncStatus(result.text, result.type);
+    showSyncStatus(announce || records.length || current.length ? result.text : '', result.type);
   } catch (error) {
     console.error('No se pudo leer o actualizar la cola local:', error);
     showSyncStatus('No se pudo revisar la cola local. Las ventas guardadas se conservan; reintentá.', 'failure');
@@ -611,50 +635,52 @@ async function prepareReceiptImage(receipt) {
 }
 
 async function shareCurrentReceipt() {
-  if (!state.receipt || state.sharingReceipt) return;
+  if (!state.receipt || state.receiptImagePreparing || state.sharingReceipt) return;
   state.sharingReceipt = true;
   const button = $('shareReceiptBtn');
   button.disabled = true;
   button.setAttribute('aria-busy', 'true');
-  const receipt = state.receipt;
-  const text = D.formatShareTicket(receipt);
-  const title = receipt.folio
-    ? `Ticket Creaciones Melvin · Folio ${receipt.folio}`
-    : 'Ticket Creaciones Melvin · Pendiente de sincronizar';
-  const file = state.receiptImageFile;
-  showShareStatus(file ? 'Abriendo opciones para compartir…' : 'Compartiendo respaldo en texto…', 'saving');
-
   try {
-    const result = await performShare({
-      payload: { title, text },
-      file,
-      filename: receiptImageFilename(receipt),
-      canShare: typeof navigator.canShare === 'function' ? (payload) => navigator.canShare(payload) : null,
-      share: typeof navigator.share === 'function' ? (payload) => navigator.share(payload) : null,
-      download: file ? downloadReceiptFile : null,
-      copy: navigator.clipboard && typeof navigator.clipboard.writeText === 'function'
-        ? (value) => navigator.clipboard.writeText(value)
-        : null,
-    });
-
-    if (result.status === 'shared' || result.status === 'shared-text') {
-      showShareStatus(result.status === 'shared' ? 'Ticket compartido como imagen.' : 'Ticket compartido como texto.', 'success');
-    } else if (result.status === 'cancelled') {
-      showShareStatus('Compartir cancelado.', 'saving');
-    } else if (result.status === 'downloaded-copied') {
-      showShareStatus('Imagen descargada y texto copiado para compartir.', 'success');
-    } else if (result.status === 'copied') {
-      showShareStatus('Ticket copiado. Abrí WhatsApp y pegalo en la conversación.', 'success');
-    } else {
-      window.prompt('Copiá este ticket y pegalo en WhatsApp:', text);
-      showShareStatus(result.downloaded
-        ? 'Imagen descargada. Copiá el texto mostrado para acompañarla.'
-        : 'Copiá el ticket mostrado y pegalo en WhatsApp.', 'saving');
-    }
+    await shareReceipt(state.receipt, state.receiptImageFile, showShareStatus);
   } finally {
     state.sharingReceipt = false;
     button.disabled = state.receiptImagePreparing;
     if (!state.receiptImagePreparing) button.removeAttribute('aria-busy');
+  }
+}
+
+async function shareReceipt(receipt, file, report) {
+  const text = D.formatShareTicket(receipt);
+  const title = receipt.folio
+    ? `Ticket Creaciones Melvin · Folio ${receipt.folio}`
+    : 'Ticket Creaciones Melvin · Pendiente de sincronizar';
+  report(file ? 'Abriendo opciones para compartir…' : 'Compartiendo respaldo en texto…', 'saving');
+
+  const result = await performShare({
+    payload: { title, text },
+    file,
+    filename: receiptImageFilename(receipt),
+    canShare: typeof navigator.canShare === 'function' ? (payload) => navigator.canShare(payload) : null,
+    share: typeof navigator.share === 'function' ? (payload) => navigator.share(payload) : null,
+    download: file ? downloadReceiptFile : null,
+    copy: navigator.clipboard && typeof navigator.clipboard.writeText === 'function'
+      ? (value) => navigator.clipboard.writeText(value)
+      : null,
+  });
+
+  if (result.status === 'shared' || result.status === 'shared-text') {
+    report(result.status === 'shared' ? 'Ticket compartido como imagen.' : 'Ticket compartido como texto.', 'success');
+  } else if (result.status === 'cancelled') {
+    report('Compartir cancelado.', 'saving');
+  } else if (result.status === 'downloaded-copied') {
+    report('Imagen descargada y texto copiado para compartir.', 'success');
+  } else if (result.status === 'copied') {
+    report('Ticket copiado. Puede pegarlo en la conversación de WhatsApp.', 'success');
+  } else {
+    window.prompt('Copie este ticket para compartirlo:', text);
+    report(result.downloaded
+      ? 'Imagen descargada. Puede acompañarla con el texto mostrado.'
+      : 'Copie el texto mostrado para compartir el ticket.', 'saving');
   }
 }
 
@@ -704,6 +730,22 @@ function showReceipt() {
   renderReceipt();
 }
 
+function renderReceiptProducts(body, lines) {
+  for (const { product, items } of D.groupReceiptLines(lines)) {
+    const group = el('div', 'receipt-product');
+    group.append(el('strong', 'receipt-product-name', product));
+    for (const item of items) {
+      const row = el('div', 'receipt-line');
+      row.append(
+        el('span', null, D.formatUnitPriceSummary(item)),
+        el('span', null, D.formatUSD(D.computeLineTotal(item.unitPriceCents, item.quantity))),
+      );
+      group.append(row);
+    }
+    body.append(group);
+  }
+}
+
 function renderReceipt() {
   const r = state.receipt;
   if (!r) return;
@@ -715,13 +757,7 @@ function renderReceipt() {
   body.append(el('p', 'muted', `Fecha: ${r.savedAt}`));
   if (r.clientName) body.append(el('p', 'muted', `Cliente: ${r.clientName}`));
   body.append(el('p', 'receipt-key', 'Cantidad # Talla'));
-  for (const line of r.lines) {
-    const row = el('div', 'receipt-line');
-    const desc = el('span', null, `${line.product} · ${line.quantity} # ${line.size} · Unitario ${D.formatUSD(line.unitPriceCents)}`);
-    const price = el('span', null, D.formatUSD(D.computeLineTotal(line.unitPriceCents, line.quantity)));
-    row.append(desc, price);
-    body.append(row);
-  }
+  renderReceiptProducts(body, r.lines);
   const sub = el('div', 'receipt-line');
   sub.append(el('span', null, 'Subtotal'), el('span', null, D.formatUSD(r.subtotalCents)));
   body.append(sub);
@@ -750,51 +786,21 @@ function localSaleDisplay(record) {
   return { folio, date, client, total };
 }
 
-function localSaleTicketData(record) {
+function localSaleForDetail(record) {
   const serverSale = record.serverResponse;
-  if (serverSale?.items) {
-    return {
-      key: printKey('sale', serverSale.id || record.id),
-      ticketData: {
-        title: serverSale.folio ? `Folio ${serverSale.folio}` : 'Ticket',
-        lines: serverSale.items.map((it) => ({
-          product: it.productName,
-          size: it.size,
-          quantity: it.quantity,
-          unitPriceCents: it.unitPriceCents,
-          lineTotalCents: D.computeLineTotal(it.unitPriceCents, it.quantity),
-        })),
-        subtotalCents: serverSale.subtotalCents,
-        discountCents: serverSale.discountCents,
-        totalCents: serverSale.totalCents,
-        folio: serverSale.folio,
-        clientName: serverSale.clientName,
-        date: serverSale.serverTs ? new Date(serverSale.serverTs).toLocaleString('es') : undefined,
-      },
-    };
-  }
-
+  if (serverSale?.items) return { ...serverSale, id: serverSale.id || record.id };
   const payload = record.payload;
   const subtotal = D.computeSubtotal(payload.lines || []);
   const discount = payload.discountCents || 0;
   return {
-    key: printKey('sale', payload.id || record.id),
-    ticketData: {
-      title: 'Ticket pendiente',
-      lines: (payload.lines || []).map((l) => ({
-        product: l.product,
-        size: l.size,
-        quantity: l.quantity,
-        unitPriceCents: l.unitPriceCents,
-        lineTotalCents: D.computeLineTotal(l.unitPriceCents, l.quantity),
-      })),
-      subtotalCents: subtotal,
-      discountCents: discount,
-      totalCents: D.computeTotal(subtotal, discount),
-      folio: null,
-      clientName: payload.clientName,
-      date: record.savedAt ? new Date(record.savedAt).toLocaleString('es') : undefined,
-    },
+    id: payload.id || record.id,
+    items: (payload.lines || []).map((line) => ({ ...line, productName: line.product })),
+    subtotalCents: subtotal,
+    discountCents: discount,
+    totalCents: D.computeTotal(subtotal, discount),
+    folio: null,
+    clientName: payload.clientName,
+    serverTs: record.savedAt || payload.clientTs,
   };
 }
 
@@ -803,23 +809,6 @@ function showLocalSalesStatus(message, type = 'saving') {
   node.hidden = !message;
   node.className = `status-text ${type}`;
   node.textContent = message || '';
-}
-
-async function printLocalSaleRecord(record, button) {
-  const { key, ticketData } = localSaleTicketData(record);
-  showLocalSalesStatus('Conectando con la impresora… Por favor espera.', 'saving');
-  const result = await runPrintWithSafety({
-    key,
-    button,
-    status: showLocalSalesStatus,
-    print: () => Printer.printReceipt(ticketData),
-  });
-  if (result.canceled) return;
-  if (result.ok) {
-    showLocalSalesStatus('✅ Copia impresa correctamente.', 'success');
-  } else {
-    showLocalSalesStatus(`No se pudo imprimir. Revisa la impresora e intenta de nuevo. Detalle: ${result.reason}`, 'failure');
-  }
 }
 
 function renderLocalSales(records) {
@@ -838,7 +827,7 @@ function renderLocalSales(records) {
       el('span', 'local-sale-meta', `${info.date}${info.client ? ` · ${info.client}` : ''}`),
       el('span', 'local-sale-total', D.formatUSD(info.total))
     );
-    btn.addEventListener('click', () => printLocalSaleRecord(record, btn));
+    btn.addEventListener('click', () => openSaleDetail(localSaleForDetail(record), { readOnly: true }));
     list.append(btn);
   }
 }
@@ -871,12 +860,98 @@ function closeNavigation(restoreFocus = false) {
 
 function setActiveNavigation(id) {
   closeNavigation();
-  for (const key of ['navSalesBtn', 'navEncargosBtn', 'navCustomersBtn', 'adminLink']) {
+  $('saleHistoryView').hidden = id !== 'navHistoryBtn';
+  for (const key of ['navSalesBtn', 'navHistoryBtn', 'navEncargosBtn', 'navCustomersBtn', 'adminLink']) {
     const button = $(key);
     button.classList.toggle('active', key === id);
     if (key === id) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
+}
+
+// ---------------- Historial de ventas ----------------
+
+let historyNextBefore = null;
+let historyRequest = 0;
+let historyDetailRequest = 0;
+
+function showHistoryStatus(message, type = 'saving') {
+  const node = $('saleHistoryStatus');
+  node.hidden = !message;
+  node.className = `status-text ${type}`;
+  node.textContent = message || '';
+}
+
+async function readSellerSale(request, isCurrent) {
+  const result = await request(S.getSellerToken());
+  if (result.error?.code !== 'seller_token_required' || !isCurrent()) return result;
+  const token = askSellerToken();
+  return token ? request(token) : result;
+}
+
+async function viewHistorySale(id, button) {
+  const request = ++historyDetailRequest;
+  const page = historyRequest;
+  const isCurrent = () => request === historyDetailRequest && page === historyRequest && !$('saleHistoryView').hidden;
+  button.disabled = true;
+  try {
+    const result = await readSellerSale((token) => Api.fetchSale(id, token), isCurrent);
+    if (!isCurrent()) return;
+    if (result.ok && result.data?.sale) {
+      showHistoryStatus(null);
+      openSaleDetail(result.data.sale, { readOnly: true });
+    } else {
+      showHistoryStatus(result.error?.message || 'No se pudo abrir la venta.', 'failure');
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function loadSaleHistory(before = null) {
+  const request = ++historyRequest;
+  const isCurrent = () => request === historyRequest && !$('saleHistoryView').hidden;
+  const list = $('saleHistoryList');
+  const more = $('saleHistoryMoreBtn');
+  if (before === null) list.replaceChildren();
+  more.hidden = true;
+  showHistoryStatus('Cargando ventas…');
+  const result = await readSellerSale((token) => Api.fetchSalesHistory(before, token), isCurrent);
+  if (!isCurrent()) return;
+  if (!result.ok || !Array.isArray(result.data?.sales)) {
+    historyNextBefore = before;
+    more.textContent = 'Reintentar';
+    more.hidden = false;
+    showHistoryStatus(result.networkError
+      ? 'Sin conexión al servidor. Puede consultar las ventas de este dispositivo.'
+      : result.error?.message || 'No se pudo cargar el historial de ventas.', 'failure');
+    return;
+  }
+
+  for (const sale of result.data.sales) {
+    const button = el('button', 'local-sale-button');
+    button.type = 'button';
+    const date = new Date(sale.serverTs).toLocaleString('es');
+    button.append(
+      el('span', 'local-sale-title', `Folio ${sale.folio}`),
+      el('span', 'local-sale-meta', sale.status === 'voided' ? `${date} · Anulada` : date),
+      el('span', 'local-sale-total', D.formatUSD(sale.totalCents)),
+    );
+    button.addEventListener('click', () => viewHistorySale(sale.id, button));
+    list.append(button);
+  }
+  historyNextBefore = result.data.nextBefore;
+  more.textContent = 'Cargar más ventas';
+  more.hidden = historyNextBefore === null;
+  showHistoryStatus(list.childElementCount ? null : 'Todavía no hay ventas registradas.');
+}
+
+function showSaleHistory() {
+  setActiveNavigation('navHistoryBtn');
+  for (const id of ['saleView', 'encargosView', 'customersView', 'receiptView', 'adminView']) $(id).hidden = true;
+  window.scrollTo(0, 0);
+  $('saleHistoryTitle').focus({ preventScroll: true });
+  loadSaleHistory();
 }
 
 function showCustomersView() {
@@ -1023,24 +1098,34 @@ async function loadAdminSales() {
 // ---- Detalle de venta (diálogo) ----
 
 let saleDetailCache = null;
+let saleDetailReadOnly = true;
+let saleDetailShare = null;
 
-function openSaleDetail(sale) {
+function openSaleDetail(sale, { readOnly = false } = {}) {
   saleDetailCache = sale;
+  saleDetailReadOnly = readOnly;
+  const receipt = {
+    id: sale.id,
+    folio: sale.folio,
+    status: sale.status,
+    savedAt: sale.serverTs ? new Date(sale.serverTs).toLocaleString('es') : '',
+    clientName: sale.clientName,
+    lines: sale.items.map((item) => ({ ...item, product: item.productName })),
+    subtotalCents: sale.subtotalCents,
+    discountCents: sale.discountCents,
+    totalCents: sale.totalCents,
+  };
   const body = $('saleDetailBody');
   body.replaceChildren();
-  const when = new Date(sale.serverTs).toLocaleString('es');
-  body.append(el('p', 'muted', `Folio: ${sale.folio} · ${when}`));
+  const folio = sale.folio == null ? 'Pendiente de sincronizar' : `Folio ${sale.folio}`;
+  body.append(el('p', 'muted', [folio, receipt.savedAt].filter(Boolean).join(' · ')));
   if (sale.clientName) body.append(el('p', 'muted', `Cliente: ${sale.clientName}`));
-  if (sale.status === 'voided') body.append(el('p', 'void-reason', `ANULADA: ${sale.voidReason || 'sin motivo'}`));
-  body.append(el('div', 'receipt-sep', '-'.repeat(32)));
-  for (const item of sale.items) {
-    const line = el('div', 'receipt-line');
-    const desc = el('span', null, `${item.productName} · ${D.formatUnitPriceSummary(item)}`);
-    const price = el('span', null, D.formatUSD(D.computeLineTotal(item.unitPriceCents, item.quantity)));
-    line.append(desc, price);
-    body.append(line);
+  if (sale.status === 'voided') {
+    body.append(el('p', 'void-reason', readOnly ? 'Venta anulada' : `ANULADA: ${sale.voidReason || 'sin motivo'}`));
   }
-  body.append(el('div', 'receipt-sep', '-'.repeat(32)));
+  body.append(el('hr', 'receipt-sep'));
+  renderReceiptProducts(body, receipt.lines);
+  body.append(el('hr', 'receipt-sep'));
   const sub = el('div', 'receipt-line');
   sub.append(el('span', null, 'Subtotal'), el('span', null, D.formatUSD(sale.subtotalCents)));
   body.append(sub);
@@ -1052,13 +1137,14 @@ function openSaleDetail(sale) {
   const total = el('div', 'receipt-line receipt-total');
   total.append(el('span', null, 'TOTAL'), el('span', null, D.formatUSD(sale.totalCents)));
   body.append(total);
-  for (const change of sale.corrections || []) {
+  for (const change of readOnly ? [] : sale.corrections || []) {
     body.append(el('p', 'muted', `Corrección ${change.revision} · ${new Date(change.correctedAt).toLocaleString('es')}`));
     body.append(el('p', 'muted', `Antes: ${D.formatUSD(change.before.totalCents)} · Después: ${D.formatUSD(change.after.totalCents)}`));
   }
-  $('saleDetailEditBtn').hidden = sale.status !== 'active' || !state.admin.csrf || Boolean(state.correction);
+  $('saleDetailEditBtn').hidden = readOnly || sale.status !== 'active' || !state.admin.csrf || Boolean(state.correction);
   showSaleDetailStatus(null);
   $('saleDetailDialog').showModal();
+  prepareSavedReceiptShare(receipt);
 }
 
 function showSaleDetailStatus(message, type = 'saving') {
@@ -1068,28 +1154,58 @@ function showSaleDetailStatus(message, type = 'saving') {
   node.textContent = message || '';
 }
 
+async function prepareSavedReceiptShare(receipt) {
+  const preview = { receipt, file: null };
+  saleDetailShare = preview;
+  const button = $('saleDetailShareBtn');
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  try {
+    const { file } = await createReceiptPngFile(receipt);
+    preview.file = file;
+  } catch (error) {
+    console.error('No se pudo preparar la imagen del comprobante guardado:', error);
+  } finally {
+    if (saleDetailShare === preview) {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    }
+  }
+}
+
+async function shareSavedReceipt(event) {
+  const preview = saleDetailShare;
+  const button = event.currentTarget;
+  if (!preview || button.disabled) return;
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  try {
+    await shareReceipt(preview.receipt, preview.file, (message, type) => {
+      if (saleDetailShare === preview) showSaleDetailStatus(message, type);
+    });
+  } finally {
+    if (saleDetailShare === preview) {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    }
+  }
+}
+
 async function reprintFromDetail(event) {
-  if (!saleDetailCache) return;
+  const receipt = saleDetailShare?.receipt;
+  if (!receipt) return;
   showSaleDetailStatus('Conectando con la impresora… Por favor espera.', 'saving');
-  const s = saleDetailCache;
   const ticketData = {
-    title: `Folio ${s.folio}`,
-    lines: s.items.map((it) => ({
-      product: it.productName,
-      size: it.size,
-      quantity: it.quantity,
-      unitPriceCents: it.unitPriceCents,
-      lineTotalCents: D.computeLineTotal(it.unitPriceCents, it.quantity),
+    ...receipt,
+    title: receipt.folio == null ? 'Ticket pendiente' : `Folio ${receipt.folio}`,
+    lines: receipt.lines.map((line) => ({
+      ...line,
+      lineTotalCents: D.computeLineTotal(line.unitPriceCents, line.quantity),
     })),
-    subtotalCents: s.subtotalCents,
-    discountCents: s.discountCents,
-    totalCents: s.totalCents,
-    folio: s.folio,
-    clientName: s.clientName,
-    date: new Date(s.serverTs).toLocaleString('es'),
+    date: receipt.savedAt,
   };
   const result = await runPrintWithSafety({
-    key: printKey('sale', s.id),
+    key: printKey('sale', receipt.id),
     button: event?.currentTarget || $('saleDetailReprintBtn'),
     status: showSaleDetailStatus,
     print: () => Printer.printReceipt(ticketData),
@@ -1323,9 +1439,9 @@ async function saveCatalog() {
   showCatalogStatus('Guardando cambios en el servidor…', 'saving');
 
   const res = await Api.adminPutCatalog(state.admin.csrf, converted.catalog);
-  if (res.ok) {
+  if (res.ok && Array.isArray(res.data?.catalog)) {
     priceEditor = D.priceEditorFromCatalog(res.data.catalog);
-    state.catalog = res.data.catalog;
+    state.catalog = D.orderCatalogSizes(res.data.catalog);
     S.saveCatalog(state.catalog);
     renderCatalogEditor();
     renderCatalog();
@@ -1992,12 +2108,12 @@ function showCustomerStatus(message, type) {
 async function loadCatalog() {
   const cached = S.loadCatalog();
   if (cached) {
-    state.catalog = cached;
+    state.catalog = D.orderCatalogSizes(cached);
     renderCatalog();
   }
   const res = await Api.fetchCatalog();
-  if (res.ok) {
-    state.catalog = res.data.catalog;
+  if (res.ok && Array.isArray(res.data?.catalog)) {
+    state.catalog = D.orderCatalogSizes(res.data.catalog);
     S.saveCatalog(state.catalog);
     state.online = true;
     renderCatalog();
@@ -2071,21 +2187,30 @@ async function init() {
   });
   $('manualSizeInput').addEventListener('input', updateAddPreview);
   $('manualPriceInput').addEventListener('input', updateAddPreview);
-  $('addLineBtn').addEventListener('click', () => {
+  const addSelectedLine = (event) => {
+    const button = event.currentTarget;
+    const product = state.catalog.find((p) => p.name === state.selectedCategory);
+    if (!product) {
+      (state.selectingTie ? $('tieVariantOptions') : $('categoryList')).querySelector('button')?.focus();
+      return;
+    }
     const manual = $('manualLineToggle').checked;
     const size = manual ? D.normalizeSizeInput($('manualSizeInput').value) : state.selectedSize;
     if (size === null) {
       $('sizeGuidance').textContent = manual ? 'Escribí una talla válida antes de agregar.' : 'Elegí una talla antes de agregar.';
       $('sizeGuidance').hidden = false;
       if (!manual) $('sizeChips').setAttribute('aria-invalid', 'true');
+      if (button.id === 'mobileAddLineBtn') {
+        (manual ? $('manualSizeInput') : $('sizeChips').querySelector('button'))?.focus();
+      }
       return;
     }
-    const product = state.catalog.find((p) => p.name === state.selectedCategory);
-    if (!product) return;
     const price = manual ? D.parseSalePriceInput($('manualPriceInput').value)
       : product.sizes.find((s) => s.size === size)?.priceCents;
     if (manual && price === null) {
-      showError('cartError', 'Escribí un precio válido de 0.00 a 10000.00 (máximo dos decimales).');
+      $('sizeGuidance').textContent = 'Escriba un precio válido de 0.00 a 10000.00 (máximo dos decimales).';
+      $('sizeGuidance').hidden = false;
+      $('manualPriceInput').focus();
       return;
     }
     const line = { product: product.name, size, quantity: state.qty, unitPriceCents: price,
@@ -2108,12 +2233,15 @@ async function init() {
 
     // Reset de cantidad para el siguiente producto y feedback táctil/visual
     setQuantity(1);
-    $('addLineBtn').classList.add('btn-pulse');
-    setTimeout(() => $('addLineBtn').classList.remove('btn-pulse'), 250);
+    $('sizeGuidance').hidden = true;
+    button.classList.add('btn-pulse');
+    setTimeout(() => button.classList.remove('btn-pulse'), 250);
     triggerHaptic(16);
 
     renderCart();
-  });
+  };
+  $('addLineBtn').addEventListener('click', addSelectedLine);
+  $('mobileAddLineBtn').addEventListener('click', addSelectedLine);
   $('discountInput').addEventListener('focus', function() {
     this.select();
   });
@@ -2139,17 +2267,18 @@ async function init() {
     showShareStatus(null);
     showSaleView();
   });
-  // Observador para ocultar la barra flotante móvil en cuanto el botón "Finalizar venta" entra en pantalla
+  // Solo se oculta el acceso al carrito cuando Finalizar venta ya está al alcance.
   if (typeof IntersectionObserver !== 'undefined') {
     const finishBtn = $('finishBtn');
     if (finishBtn) {
       const observer = new IntersectionObserver((entries) => {
         for (const entry of entries) {
-          state.finishBtnVisible = entry.isIntersecting;
+          state.finishBtnVisible = entry.intersectionRatio >= 0.5;
         }
         updateMobileCartBar();
       }, {
-        threshold: 0.05,
+        rootMargin: '-72px 0px -118px 0px',
+        threshold: 0.5,
       });
       observer.observe(finishBtn);
     }
@@ -2168,7 +2297,7 @@ async function init() {
     btn.textContent = isPassword ? '🙈' : '👁️';
   });
   $('themeButton').addEventListener('click', cycleTheme);
-  $('syncBtn').addEventListener('click', () => syncAll());
+  $('syncBtn').addEventListener('click', () => syncAll({ announce: true }));
   $('pricesBtn').addEventListener('click', openPricesDialog);
   $('pricesFilter').addEventListener('change', renderPricesList);
   $('closePricesBtn').addEventListener('click', () => $('pricesDialog').close());
@@ -2225,8 +2354,14 @@ async function init() {
 
   // Detalle de venta (diálogo)
   $('saleDetailCloseBtn').addEventListener('click', () => $('saleDetailDialog').close());
+  $('saleDetailDialog').addEventListener('close', () => {
+    if (!$('saleDetailDialog').open) saleDetailShare = null;
+  });
   $('saleDetailReprintBtn').addEventListener('click', reprintFromDetail);
-  $('saleDetailEditBtn').addEventListener('click', () => { if (saleDetailCache) editCompletedSale(saleDetailCache); });
+  $('saleDetailShareBtn').addEventListener('click', shareSavedReceipt);
+  $('saleDetailEditBtn').addEventListener('click', () => {
+    if (saleDetailCache && !saleDetailReadOnly) editCompletedSale(saleDetailCache);
+  });
   $('cancelSaleCorrectionBtn').addEventListener('click', leaveSaleCorrection);
 
   // Estado de conexión
@@ -2261,6 +2396,9 @@ async function init() {
   window.matchMedia?.('(min-width: 1100px)').addEventListener?.('change', () => closeNavigation());
   closeNavigation();
   $('navSalesBtn').addEventListener('click', showSaleView);
+  $('navHistoryBtn').addEventListener('click', showSaleHistory);
+  $('saleHistoryBtn').addEventListener('click', showSaleHistory);
+  $('saleHistoryMoreBtn').addEventListener('click', () => loadSaleHistory(historyNextBefore));
   $('navEncargosBtn').addEventListener('click', showEncargosView);
   $('navCustomersBtn').addEventListener('click', showCustomersView);
   $('createCustomerForm').addEventListener('submit', createCustomer);
@@ -2328,7 +2466,7 @@ async function renderAppVersion() {
     const res = await Api.fetchHealth();
     if (res.ok) serverVersion = res.data.version || '';
   } catch { /* sin conexión */ }
-  const swVersion = 'v24';
+  const swVersion = 'v25';
   const parts = [];
   if (serverVersion) parts.push(`v${serverVersion}`);
   parts.push(`cache ${swVersion}`);

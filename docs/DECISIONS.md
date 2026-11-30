@@ -2,6 +2,22 @@
 
 Registro de las decisiones relevantes y su justificación, para revisión independiente.
 
+## 23. Historial de ventas de lectura y acceso por dos orígenes
+
+El menú de Ventas consulta un resumen paginado por folio con el acceso de vendedor y
+carga el comprobante mediante la consulta existente por ID. La corrección, la anulación
+y la auditoría siguen bajo sesión de administración. Los resúmenes omiten nombres de
+clientes, identificadores de dispositivo y datos de auditoría.
+
+El selector presenta Corbata Infantil y Juvenil bajo una entrada. La aplicación sigue
+enviando los nombres y precios del catálogo para aplicar la validación y conservar los
+comprobantes históricos.
+
+LAN y el subdominio HTTPS pueden usar la misma instancia del POS. Detrás del túnel, la
+política de Cloudflare Access debe proteger todo el subdominio. El host configurado en
+`SECURE_COOKIE_HOST` emite una cookie de administración segura y el acceso HTTP local
+conserva su configuración. IndexedDB y la sesión del navegador son independientes por origen.
+
 ## 21. Edición y borrado del directorio de clientes
 
 - **Alcance solo directorio:** renombrar o borrar toca exclusivamente la tabla `clients` y la

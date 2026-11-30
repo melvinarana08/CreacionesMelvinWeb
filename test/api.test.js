@@ -39,6 +39,7 @@ function startServer(opts = {}) {
     sellerToken: opts.sellerToken ?? null,
     sessions: opts.sessions,
     loginRateLimit: opts.loginRateLimit,
+    secureCookieHost: opts.secureCookieHost,
   });
   const server = http.createServer(handler);
   return new Promise((resolve) => {
@@ -79,6 +80,72 @@ async function jsonFetch(base, p, { method = 'GET', body, headers = {}, cookie }
 }
 
 const cookieFrom = (setCookie) => setCookie.split(';')[0];
+
+test('el historial de Ventas se consulta sin sesión admin y pagina por folio', async (t) => {
+  const { base, close } = await startServer();
+  t.after(close);
+  for (const id of [UUID1, UUID2]) {
+    assert.equal((await jsonFetch(base, '/api/sales', { method: 'POST', body: salePayload({ id }) })).status, 201);
+  }
+
+  const recent = await jsonFetch(base, '/api/sales?limit=1');
+  assert.equal(recent.status, 200);
+  assert.equal(recent.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(Object.keys(recent.data.sales[0]).sort(), ['folio', 'id', 'serverTs', 'status', 'totalCents']);
+  assert.equal(recent.data.sales[0].id, UUID2);
+  assert.equal(recent.data.nextBefore, 2);
+  const older = await jsonFetch(base, `/api/sales?limit=1&before=${recent.data.nextBefore}`);
+  assert.deepEqual(older.data.sales.map((sale) => sale.id), [UUID1]);
+  assert.equal(older.data.nextBefore, null);
+  assert.equal((await jsonFetch(base, '/api/sales?before=oops')).status, 400);
+  assert.equal((await jsonFetch(base, `/api/sales/${UUID1}`)).data.sale.items[0].productName, 'Short');
+  assert.equal((await jsonFetch(base, '/api/admin/sales')).status, 401);
+  assert.equal((await jsonFetch(base, `/api/admin/sales/${UUID1}/void`, { method: 'POST', body: { reason: 'Test' } })).status, 401);
+});
+
+test('el historial conserva la política de token de vendedor cuando está configurado', async (t) => {
+  const { base, close } = await startServer({ sellerToken: 'token-prueba' });
+  t.after(close);
+  assert.equal((await jsonFetch(base, '/api/sales')).status, 401);
+  const authorized = await jsonFetch(base, '/api/sales', { headers: { 'X-Seller-Token': 'token-prueba' } });
+  assert.equal(authorized.status, 200);
+  assert.deepEqual(authorized.data, { sales: [], nextBefore: null });
+});
+
+test('el host HTTPS usa cookie Secure y el acceso LAN conserva su sesión por HTTP', async (t) => {
+  const host = 'pos.example.test';
+  const { base, close } = await startServer({ secureCookieHost: host });
+  t.after(close);
+  const signIn = (headers = {}) => jsonFetch(base, '/api/admin/login', { method: 'POST', body: { password: ADMIN_PASSWORD }, headers });
+  const local = await signIn({ 'X-Forwarded-Proto': 'https' });
+  assert.equal(local.status, 200);
+  assert.doesNotMatch(local.setCookie, /; Secure/);
+  // La API fetch de Node fija Host según la URL. El proxy envía el host original.
+  const viaProxy = (route, { headers = {}, body } = {}) => new Promise((resolve, reject) => {
+    const request = http.request(new URL(route, base), {
+      method: 'POST',
+      headers: { Host: host, 'Content-Type': 'application/json', ...headers },
+    }, (response) => {
+      response.setEncoding('utf8');
+      let raw = '';
+      response.on('data', (chunk) => { raw += chunk; });
+      response.on('end', () => resolve({
+        status: response.statusCode, data: JSON.parse(raw), setCookie: response.headers['set-cookie']?.[0],
+      }));
+      response.on('error', reject);
+    });
+    request.on('error', reject);
+    request.end(body ? JSON.stringify(body) : undefined);
+  });
+  const remote = await viaProxy('/api/admin/login', { body: { password: ADMIN_PASSWORD } });
+  assert.equal(remote.status, 200);
+  assert.match(remote.setCookie, /; Secure/);
+  const logout = await viaProxy('/api/admin/logout', {
+    headers: { Cookie: cookieFrom(remote.setCookie), Origin: `https://${host}`, 'X-CSRF-Token': remote.data.csrfToken },
+  });
+  assert.equal(logout.status, 200);
+  assert.match(logout.setCookie, /Max-Age=0; Secure/);
+});
 
 async function login(base, password = ADMIN_PASSWORD) {
   const r = await jsonFetch(base, '/api/admin/login', { method: 'POST', body: { password } });

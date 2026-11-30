@@ -58,6 +58,9 @@ test('PNG agrupa productos no contiguos sin perder filas ni importes', () => {
   assert.equal(text.split('Pantalón').length - 1, 1);
   assert.ok(text.indexOf('Pantalón') < text.indexOf('3 # 6') && text.indexOf('3 # 6') < text.indexOf('Camisa'));
   for (const detail of ['2 # 4', '$6.00 c/u', '$12.00', '3 # 6', '$7.50 c/u', '$22.50']) assert.ok(text.includes(detail), detail);
+  const lastPantalon = layout.commands.findIndex((command) => command.text?.startsWith('3 # 6'));
+  const camisa = layout.commands.findIndex((command) => command.text === 'Camisa');
+  assert.equal(layout.commands.slice(lastPantalon, camisa).filter((command) => command.type === 'line').length, 1);
 });
 
 test('layout pendiente omite cliente/descuento y respeta tamaños acotados', () => {

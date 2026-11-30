@@ -43,6 +43,11 @@ export function postSale(payload, sellerToken) {
   return apiFetch('/api/sales', { method: 'POST', body: payload, sellerToken });
 }
 
+export const fetchSalesHistory = (before, sellerToken) =>
+  apiFetch(before === null ? '/api/sales' : `/api/sales?before=${encodeURIComponent(before)}`, { sellerToken });
+export const fetchSale = (id, sellerToken) =>
+  apiFetch(`/api/sales/${encodeURIComponent(id)}`, { sellerToken });
+
 export const adminLogin = (password) => apiFetch('/api/admin/login', { method: 'POST', body: { password } });
 export const adminSession = () => apiFetch('/api/admin/session');
 export const adminLogout = (csrf) => apiFetch('/api/admin/logout', { method: 'POST', csrf });

@@ -35,6 +35,7 @@ const DB_PATH = path.resolve(ROOT, process.env.DB_PATH || 'data/sales.db');
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || null;
 const SELLER_TOKEN = process.env.SELLER_TOKEN || null;
 const COOKIE_SECURE = /^(true|1|yes)$/i.test(process.env.COOKIE_SECURE || '');
+const SECURE_COOKIE_HOST = process.env.SECURE_COOKIE_HOST?.trim() || null;
 const TRUST_PROXY = /^(true|1|yes)$/i.test(process.env.TRUST_PROXY || '');
 
 let adminPassword = ADMIN_PASSWORD;
@@ -63,6 +64,7 @@ const handler = createApp({
   sellerToken: SELLER_TOKEN,
   seedCatalog: path.join(ROOT, 'productos.json'),
   secureCookies: COOKIE_SECURE,
+  secureCookieHost: SECURE_COOKIE_HOST,
   trustProxy: TRUST_PROXY,
 });
 
@@ -72,7 +74,7 @@ server.listen(PORT, BIND_ADDRESS, () => {
   console.log(`  URL:      http://${BIND_ADDRESS}:${PORT}`);
   console.log(`  Base:     ${DB_PATH}`);
   console.log(`  Token vendedor: ${SELLER_TOKEN ? 'habilitado (SELLER_TOKEN)' : 'deshabilitado'}`);
-  console.log(`  Cookies Secure: ${COOKIE_SECURE ? 'sí (HTTPS)' : 'no (HTTP)'}`);
+  console.log(`  Cookies Secure: ${COOKIE_SECURE ? 'sí (HTTPS)' : SECURE_COOKIE_HOST || 'no (HTTP)'}`);
 });
 
 function shutdown(signal) {

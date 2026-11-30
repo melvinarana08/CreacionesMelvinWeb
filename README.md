@@ -136,15 +136,31 @@ docker compose up -d --build
 
 ### Despliegue en gym-node-02
 Estado confirmado el 2026-08-24: desplegado en `http://192.168.1.134:3002`, contenedor
-saludable, volumen SQLite persistente y acceso limitado a LAN/subnet router. Como el
-endpoint vigente es HTTP directo, usa `COOKIE_SECURE=false`; debe cambiar a `true` en la
-misma ventana en que se introduzca un proxy HTTPS.
+saludable, volumen SQLite persistente y acceso limitado a LAN/subnet router. El acceso
+directo por HTTP usa `COOKIE_SECURE=false`.
 
 1. Copiar el repo, crear `.env` con `ADMIN_PASSWORD` fuerte (y `SELLER_TOKEN` si se desea).
 2. Configuración de producción vigente: `BIND_ADDRESS=192.168.1.134` y `PORT=3002`.
 3. Exponer **solo** por LAN/Tailscale (p. ej. Tailscale Serve o nftables que restrinja el puerto).
 4. Detrás de un reverse proxy con HTTPS, definir `COOKIE_SECURE=true` y `TRUST_PROXY=true`.
 5. `docker compose up -d --build` y verificar `curl http://192.168.1.134:3002/api/health`.
+
+### Acceso HTTP por LAN y HTTPS por subdominio
+
+Cloudflare Tunnel puede llevar `creaciones.elitefitnessgymarce.com` al mismo servicio y la
+misma base de datos SQLite que usa el acceso LAN. El conector debe alcanzar el puerto
+privado del POS y conservar el encabezado `Host` del subdominio.
+
+1. Para conservar HTTP en LAN, usar `COOKIE_SECURE=false` y
+   `SECURE_COOKIE_HOST=creaciones.elitefitnessgymarce.com`. La cookie de administración será
+   `Secure` al acceder por ese host.
+2. Crear la aplicación de [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) para el equipo antes de publicar
+   la ruta del túnel. Habilitar la validación del token de Access en el conector.
+3. Verificar en ambos accesos que carguen el historial, el comprobante y la sesión de
+   administración. Verificar también que Cloudflare pida autenticación desde fuera de LAN
+   y que el puerto del origen siga limitado a la red privada.
+4. Antes de que un dispositivo pase del enlace LAN al subdominio, sincronizar sus ventas
+   pendientes desde el enlace anterior. Cada origen conserva su propia cola local.
 
 > La imagen base está **pineada por digest** OCI en el `Dockerfile`
 > (`node:24-alpine@sha256:d32cdf…e1ad43`, verificado en gym-node-02) para builds
@@ -158,8 +174,9 @@ misma ventana en que se introduzca un proxy HTTPS.
 | `BIND_ADDRESS` | `0.0.0.0` | Dirección de escucha del servidor. En producción: `192.168.1.134` (puerto `3002`). En compose, el bind del host es `127.0.0.1` salvo que se sobrescriba. |
 | `DB_PATH` | `data/sales.db` | Ruta del archivo SQLite |
 | `ADMIN_PASSWORD` | *(generada)* | Contraseña de administración (≥ 8 caracteres). Se deriva a **hash scrypt al arranque**; nunca se compara en texto plano. **Nunca en el repo.** |
-| `SELLER_TOKEN` | *(vacío)* | **Opcional.** Si se define, `POST /api/sales` **y** `GET /api/sales/:id` exigen cabecera `X-Seller-Token`. El frontend la pide una vez y la conserva en `localStorage`. |
+| `SELLER_TOKEN` | *(vacío)* | **Opcional.** Si se define, la creación, el historial y el detalle de ventas exigen la cabecera `X-Seller-Token`. El frontend la pide una vez y la conserva en `localStorage`. |
 | `COOKIE_SECURE` | `false` | Añade `Secure` a la cookie de sesión (usar `true` con HTTPS) |
+| `SECURE_COOKIE_HOST` | *(vacío)* | Aplica `Secure` al host HTTPS indicado cuando el POS también se usa por HTTP en LAN |
 | `TRUST_PROXY` | `false` | Respeta `X-Forwarded-For` (detrás de proxy) |
 
 ## Seguridad

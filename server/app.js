@@ -20,6 +20,7 @@ import {
   correctSale,
   voidSale,
   getSale,
+  listSaleHistory,
   listSales,
   logAudit,
   listAudit,
@@ -178,10 +179,11 @@ function sameOrigin(req, origin) {
  * @param {object} opts
  * @param {import('node:sqlite').DatabaseSync} opts.db
  * @param {string} opts.adminPasswordHash   Hash scrypt (auth.hashPassword). NUNCA la contraseña en texto plano.
- * @param {string|null} opts.sellerToken    Si se define, protege las rutas de ventas (POST /api/sales y GET /api/sales/:id)
+ * @param {string|null} opts.sellerToken    Si se define, protege la creación y consulta de ventas
  * @param {string|null} opts.seedCatalog    Ruta a productos.json para el seed inicial
  * @param {object} [opts.sessions]          Almacén de sesiones (auth.createSessionStore)
  * @param {boolean} [opts.secureCookies]    Añade Secure a la cookie (HTTPS)
+ * @param {string|null} [opts.secureCookieHost] Host HTTPS cuando el acceso directo de LAN sigue usando HTTP
  * @param {boolean} [opts.trustProxy]       Respeta X-Forwarded-For
  * @param {object} [opts.loginRateLimit]    {max, windowMs} para el rate-limit del login
  */
@@ -193,6 +195,7 @@ export function createApp(opts) {
     seedCatalog = null,
     sessions = createSessionStore({ ttlMs: SESSION_TTL_MS, db }),
     secureCookies = false,
+    secureCookieHost = null,
     trustProxy = false,
     loginRateLimit = { max: 5, windowMs: 60_000 },
   } = opts;
@@ -208,7 +211,10 @@ export function createApp(opts) {
 
   const loginLimiter = createRateLimiter(loginRateLimit);
 
-  const cookieAttrs = `HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secureCookies ? '; Secure' : ''}`;
+  const httpsHost = secureCookieHost?.toLowerCase();
+  const cookieAttrs = 'HttpOnly; SameSite=Strict; Path=/';
+  const secureCookieAttr = (req) =>
+    secureCookies || (httpsHost && req.headers.host?.toLowerCase() === httpsHost) ? '; Secure' : '';
 
   async function handleApi(req, res, url) {
     const { pathname } = url;
@@ -224,6 +230,20 @@ export function createApp(opts) {
 
     // ---- Ventas (público en la red autorizada; X-Seller-Token si está activo) ----
     const sellerOk = !sellerToken || (typeof req.headers['x-seller-token'] === 'string' && secureEquals(req.headers['x-seller-token'], sellerToken));
+
+    if (method === 'GET' && pathname === '/api/sales') {
+      if (!sellerOk) {
+        throw new HttpError(401, 'seller_token_required', 'Se requiere X-Seller-Token');
+      }
+      const cursor = url.searchParams.get('before');
+      const before = cursor === null ? null : Number(cursor);
+      const limit = Number(url.searchParams.get('limit') ?? 30);
+      if ((before !== null && (!Number.isSafeInteger(before) || before < 1)) ||
+        !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+        throw new HttpError(400, 'invalid_sales_query', 'Folio o límite de ventas no válido');
+      }
+      return sendJson(res, 200, listSaleHistory(db, { before, limit }));
+    }
 
     if (method === 'POST' && pathname === '/api/sales') {
       if (!sellerOk) {
@@ -347,7 +367,10 @@ export function createApp(opts) {
         loginLimiter.reset(ip);
         const { sessionId: sid, csrfToken } = sessions.create();
         logAudit(db, 'admin.login_ok', ip);
-        return sendJson(res, 200, { ok: true, csrfToken }, { 'Set-Cookie': `${SESSION_COOKIE}=${sid}; ${cookieAttrs}` });
+        const maxAge = Math.floor(SESSION_TTL_MS / 1000);
+        return sendJson(res, 200, { ok: true, csrfToken }, {
+          'Set-Cookie': `${SESSION_COOKIE}=${sid}; ${cookieAttrs}; Max-Age=${maxAge}${secureCookieAttr(req)}`,
+        });
       }
 
       // El resto exige sesión; session siempre responde 200 con el estado
@@ -374,7 +397,9 @@ export function createApp(opts) {
       if (method === 'POST' && pathname === '/api/admin/logout') {
         sessions.destroy(sessionId);
         logAudit(db, 'admin.logout', ip);
-        return sendJson(res, 200, { ok: true }, { 'Set-Cookie': `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0` });
+        return sendJson(res, 200, { ok: true }, {
+          'Set-Cookie': `${SESSION_COOKIE}=; ${cookieAttrs}; Max-Age=0${secureCookieAttr(req)}`,
+        });
       }
 
       if (method === 'GET' && pathname === '/api/admin/session') {

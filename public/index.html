@@ -13,16 +13,18 @@
 <body>
   <header class="app-header">
     <div class="header-main">
+      <button type="button" id="navToggleBtn" class="btn btn-small nav-toggle" aria-controls="sideNav" aria-expanded="false" aria-label="Abrir menú"><span aria-hidden="true">☰</span> <span class="header-control-label">Menú</span></button>
       <h1>Creaciones Melvin</h1>
-      <button type="button" id="navToggleBtn" class="btn btn-small nav-toggle" aria-controls="sideNav" aria-expanded="false" aria-label="Abrir menú">☰ Menú</button>
+    </div>
+    <div class="header-actions">
+      <button type="button" id="themeButton" class="btn btn-small theme-control" aria-label="Tema actual: Claro. Cambiar a Noche">☀️</button>
+      <span id="themeStatus" class="theme-status" role="status" aria-live="polite" aria-atomic="true"></span>
+      <button type="button" id="syncBtn" class="btn btn-small" aria-label="Sincronizar" aria-describedby="syncStatus"><span aria-hidden="true">↻</span> <span class="header-control-label">Sincronizar</span></button>
     </div>
     <div class="status-bar" id="statusBar">
       <span class="dot" id="connDot" aria-hidden="true"></span>
       <span id="connText" role="status">Conectando…</span>
       <span class="pending-badge" id="pendingBadge" hidden></span>
-      <button type="button" id="themeButton" class="btn btn-small theme-control" aria-label="Tema actual: Claro. Cambiar a Noche">☀️</button>
-      <span id="themeStatus" class="theme-status" role="status" aria-live="polite" aria-atomic="true"></span>
-      <button type="button" id="syncBtn" class="btn btn-small" aria-describedby="syncStatus"><span aria-hidden="true">↻</span> Sincronizar</button>
       <span id="syncStatus" class="sync-status" role="status" aria-live="polite" aria-atomic="true"></span>
     </div>
   </header>
@@ -31,6 +33,7 @@
   <nav id="sideNav" class="side-nav" aria-label="Navegación principal" hidden>
     <button type="button" id="navCloseBtn" class="btn btn-small nav-close">Cerrar menú</button>
     <button type="button" id="navSalesBtn" class="btn nav-btn active" aria-current="page">🛒 Ventas</button>
+    <button type="button" id="navHistoryBtn" class="btn nav-btn">Historial de ventas</button>
     <button type="button" id="navEncargosBtn" class="btn nav-btn">📦 Encargos <span id="encargosBadge" class="badge" hidden>0</span></button>
     <button type="button" id="navCustomersBtn" class="btn nav-btn">👥 Clientes</button>
     <button type="button" id="adminLink" class="btn nav-btn">Administración</button>
@@ -44,6 +47,10 @@
         <button type="button" id="pricesBtn" class="btn btn-price-lookup" aria-label="Consultar precios del catálogo">🔎 Consultar precios</button>
       </div>
       <div id="categoryList" class="category-list" role="group" aria-label="Categorías"></div>
+      <div id="tieVariantPicker" class="size-picker" hidden>
+        <p class="picker-title" id="tieVariantLabel">Tipo de corbata</p>
+        <div id="tieVariantOptions" class="size-chips" role="group" aria-labelledby="tieVariantLabel"></div>
+      </div>
       <div id="sizePicker" class="size-picker" hidden>
         <p class="picker-title" id="pickerTitle"></p>
         <p class="picker-step" id="quantityStepLabel">1. Elegí la cantidad</p>
@@ -81,7 +88,7 @@
       <div class="section-title">
         <h2 id="cartTitle">Venta actual</h2>
         <div class="cart-title-actions">
-          <button type="button" id="localReprintBtn" class="btn btn-small btn-reprint">🖨️ Reimprimir venta</button>
+          <button type="button" id="saleHistoryBtn" class="btn btn-small btn-reprint">Historial de ventas</button>
           <button type="button" id="cancelEncargoModeBtn" class="btn btn-small btn-danger-soft" hidden>Cancelar encargo</button>
           <button type="button" id="cancelSaleCorrectionBtn" class="btn btn-small" hidden>Cancelar corrección</button>
         </div>
@@ -117,13 +124,26 @@
       </div>
     </section>
 
-    <!-- Barra flotante móvil para acceso rápido al total/carrito -->
+    <!-- Acciones de la venta en pantallas pequeñas -->
     <div id="mobileCartBar" class="mobile-cart-bar" hidden>
-      <div class="mobile-cart-info">
+      <div id="mobileCartInfo" class="mobile-cart-info" hidden>
         <span id="mobileCartCount" class="mobile-cart-count">0 prendas</span>
         <span id="mobileCartTotal" class="mobile-cart-total">$0.00</span>
       </div>
-      <button type="button" id="mobileCartBtn" class="btn">Ver venta ↓</button>
+      <button type="button" id="mobileAddLineBtn" class="btn btn-primary mobile-cart-add"><span aria-hidden="true">+</span> Agregar</button>
+      <button type="button" id="mobileCartBtn" class="btn" hidden>Ver venta <span aria-hidden="true">↓</span></button>
+    </div>
+  </main>
+
+  <main id="saleHistoryView" class="card" aria-labelledby="saleHistoryTitle" hidden>
+    <div class="section-title">
+      <h2 id="saleHistoryTitle" tabindex="-1">Historial de ventas</h2>
+      <button type="button" id="localReprintBtn" class="btn btn-small">Ventas de este dispositivo</button>
+    </div>
+    <p id="saleHistoryStatus" class="status-text" role="status" hidden></p>
+    <div id="saleHistoryList" class="local-sales-list"></div>
+    <div class="dialog-actions">
+      <button type="button" id="saleHistoryMoreBtn" class="btn" hidden>Cargar más ventas</button>
     </div>
   </main>
 
@@ -322,6 +342,7 @@
       <div class="dialog-actions">
         <button type="button" id="saleDetailEditBtn" class="btn" hidden>Editar venta</button>
         <button type="button" id="saleDetailReprintBtn" class="btn btn-primary">🖨️ Reimprimir</button>
+        <button type="button" id="saleDetailShareBtn" class="btn">Compartir</button>
         <button type="button" id="saleDetailCloseBtn" class="btn">Cerrar</button>
       </div>
     </div>

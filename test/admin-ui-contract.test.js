@@ -10,9 +10,23 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const css = readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
 
+test('la cabecera compacta agrupa los controles y deja una fila breve de estado', () => {
+  assert.match(html, /class="header-actions"[\s\S]*?id="themeButton"[\s\S]*?id="syncBtn"[\s\S]*?id="statusBar"/);
+  assert.match(css, /\.header-main\s*\{[^}]*align-items:\s*center/);
+});
+
+test('Agregar y Ver venta comparten una barra inferior dentro de Ventas', () => {
+  assert.match(html, /id="saleView"[\s\S]*?id="mobileCartBar"[^>]*>[\s\S]*?id="mobileAddLineBtn"[\s\S]*?id="mobileCartBtn"[\s\S]*?<\/main>/);
+});
+
+test('el menú permite consultar una venta y volver a compartir su ticket', () => {
+  assert.match(html, /id="navHistoryBtn"[^>]*>[^<]*Historial de ventas/);
+  assert.match(html, /id="saleDetailShareBtn"[^>]*>[^<]*Compartir/);
+});
+
 test('sync button remains accessible and announces progress and queue results without overlapping attempts', () => {
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
-  assert.match(html, /id="syncBtn"[^>]*aria-describedby="syncStatus"[^>]*><span aria-hidden="true">↻<\/span> Sincronizar<\/button>/);
+  assert.match(html, /id="syncBtn"[^>]*aria-label="Sincronizar"[^>]*aria-describedby="syncStatus"/);
   assert.match(html, /id="syncStatus"[^>]*role="status"[^>]*aria-live="polite"/);
   assert.match(css, /\.sync-status:not\(:empty\)/);
   assert.match(app, /if \(syncing\) \{ retryAfterSync = true; return; \}/);
@@ -153,8 +167,9 @@ test('salir de administración regresa al panel de venta y el login permite volv
 
 test('el producto seleccionado queda resaltado y expone su estado accesible', () => {
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
-  assert.match(app, /state\.selectedCategory === product\.name[^\n]*selected/);
-  assert.match(app, /aria-pressed[^\n]*state\.selectedCategory === product\.name/);
+  assert.match(app, /const active = choice\.variants \? state\.selectingTie : state\.selectedCategory === choice\.name/);
+  assert.match(app, /active \? ' selected' : ''/);
+  assert.match(app, /setAttribute\('aria-pressed', String\(active\)\)/);
   assert.match(css, /\.category-list \.btn\.selected/);
 });
 
@@ -238,17 +253,17 @@ test('barra móvil y layout tablet usan columnas seguras sin solaparse en paisaj
   assert.match(css, /\.qty-btn\s*\{[\s\S]*min-width:\s*48px/);
 });
 
-test('service worker y app están alineados en caché v24 y precargan el shell cambiado', () => {
+test('service worker y app están alineados en caché v25 y precargan el shell cambiado', () => {
   const sw = readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
-  assert.match(sw, /cm-sales-v24/);
-  assert.doesNotMatch(sw, /cm-sales-v23/);
+  assert.match(sw, /cm-sales-v25/);
+  assert.doesNotMatch(sw, /cm-sales-v24/);
   assert.match(sw, /keys\.filter\(\(k\) => k !== CACHE\).*caches\.delete\(k\)/);
   for (const asset of ['/', '/index.html', '/styles.css', '/app.js']) assert.ok(sw.includes(`'${asset}'`));
   assert.match(sw, /'\/ui-interactions\.js'/);
   assert.match(sw, /'\/receipt-image\.js'/);
-  assert.match(app, /swVersion = 'v24'/);
-  assert.doesNotMatch(app, /swVersion = 'v23'/);
+  assert.match(app, /swVersion = 'v25'/);
+  assert.doesNotMatch(app, /swVersion = 'v24'/);
   assert.match(app, /from '\.\/ui-interactions\.js'/);
   assert.match(app, /from '\.\/receipt-image\.js'/);
 });
@@ -311,7 +326,7 @@ test('comprobante prepara PNG, evita compartir en paralelo y conserva respaldos'
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
   assert.match(app, /createReceiptPngFile\(receipt\)/);
   assert.match(app, /receiptImageToken/);
-  assert.match(app, /if \(!state\.receipt \|\| state\.sharingReceipt\) return/);
+  assert.match(app, /if \(!state\.receipt \|\| state\.receiptImagePreparing \|\| state\.sharingReceipt\) return/);
   assert.match(app, /navigator\.canShare\(payload\)/);
   assert.match(app, /navigator\.share\(payload\)/);
   assert.match(app, /navigator\.clipboard\.writeText\(value\)/);
@@ -437,11 +452,11 @@ test('un botón de tema recorre los tres modos, informa el activo y conserva per
   assert.match(app, /themeButton'\)\.addEventListener\('click', cycleTheme\)/);
   assert.match(app, /contains\('eink-mode'\)\) return/);
   assert.match(css, /:root\[data-theme="dark"\]/);
-  assert.match(css, /\.theme-control[^}]*min-width:\s*44px;\s*min-height:\s*44px/);
+  assert.match(css, /\.header-actions \.btn[^}]*min-width:\s*44px;\s*min-height:\s*44px/);
   assert.match(css, /\.eink-mode \.theme-control\s*\{[^}]*filter:\s*grayscale\(1\)/);
   assert.match(css, /\.app-header \.theme-control:focus-visible[^}]*outline:/);
   assert.match(css, /\.eink-mode \.app-header \.theme-control:focus-visible[^}]*outline-color: #000/);
-  assert.match(css, /@media \(max-width: 600px\)[\s\S]*\.status-bar \{ width: 100%/);
+  assert.match(css, /grid-template-areas: "brand actions" "status status"/);
   assert.match(css, /\.eink-mode, \.eink-mode body/);
   assert.match(css, /\.eink-mode[\s\S]*border:\s*2px solid #000/);
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);

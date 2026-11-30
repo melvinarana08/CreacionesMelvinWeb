@@ -189,6 +189,10 @@ export function buildTicketBytes(receipt) {
     push(encodeText(`Folio: ${receipt.folio}`));
     push([LF]);
   }
+  if (receipt.status === 'voided') {
+    push(encodeText('VENTA ANULADA'));
+    push([LF]);
+  }
   if (receipt.date) {
     push(encodeText(`Fecha: ${receipt.date}`));
     push([LF]);
@@ -208,7 +212,11 @@ export function buildTicketBytes(receipt) {
   push([LF]);
 
   let totalQty = 0;
-  for (const { product, items } of groupReceiptLines(receipt.lines)) {
+  for (const [index, { product, items }] of groupReceiptLines(receipt.lines).entries()) {
+    if (index > 0) {
+      push(encodeText('-'.repeat(COLS)));
+      push([LF]);
+    }
     push(encodeText(wrapText(product).join('\n')));
     push([LF]);
     for (const line of items) {
