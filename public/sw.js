@@ -1,14 +1,15 @@
 // sw.js — service worker offline-first (app shell en caché).
 // API: nunca se cachea (la cola local de IndexedDB cubre el offline).
-const CACHE = 'cm-sales-v25';
+const CACHE = 'cm-sales-v26';
 const PRECACHE = [
   '/',
   '/index.html',
   '/styles.css',
-  '/app.js',
+  '/app.js?v=26',
   '/ui-interactions.js',
   '/receipt-image.js',
-  '/domain.js',
+  '/domain.js?v=26',
+  '/corbata.js',
   '/storage.js',
   '/api.js',
   '/printer.js',
@@ -18,8 +19,9 @@ const PRECACHE = [
 ];
 
 self.addEventListener('install', (event) => {
+  const requests = PRECACHE.map((url) => new Request(url, { cache: 'reload' }));
   event.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting())
+    caches.open(CACHE).then((c) => c.addAll(requests)).then(() => self.skipWaiting())
   );
 });
 

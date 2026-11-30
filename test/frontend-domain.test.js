@@ -3,19 +3,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as D from '../public/domain.js';
 
-test('las corbatas se agrupan en el selector y cada opción conserva su producto y precio', () => {
-  const infantil = { name: 'Corbata Infantil', sizes: [{ size: 'Otro', priceCents: 200 }] };
-  const juvenil = { name: 'Corbata Juvenil', sizes: [{ size: 'Otro', priceCents: 350 }] };
+test('el catálogo visible ofrece Corbata con solo Infantil y Juvenil y sus precios', () => {
+  const infantil = { name: 'Corbata Infatil', sizes: [{ size: 'S', priceCents: 185 }] };
+  const juvenil = { name: 'Corbata Juvenil', sizes: [{ size: 'M', priceCents: 200 }] };
   const corbatin = { name: 'Corbatín', sizes: [{ size: 'Otro', priceCents: 225 }] };
-  const choices = D.saleProductChoices([juvenil, corbatin, infantil]);
+  const choices = D.orderCatalogSizes([juvenil, corbatin, infantil]);
   assert.deepEqual(choices, [
-    { name: 'Corbata', variants: [{ label: 'Infantil', product: infantil }, { label: 'Juvenil', product: juvenil }] },
-    { name: 'Corbatín', product: corbatin },
+    { name: 'Corbata', sizes: [{ size: 'Infantil', priceCents: 185 }, { size: 'Juvenil', priceCents: 200 }] },
+    corbatin,
   ]);
-  assert.deepEqual(D.saleProductChoices([corbatin]), [{ name: 'Corbatín', product: corbatin }]);
-  const legacy = { ...infantil, name: 'Corbata Infatil' };
-  assert.equal(D.saleProductChoices([legacy, juvenil])[0].variants[0].product, legacy);
-  assert.equal(D.saleProductLabel(legacy.name), 'Corbata Infantil');
+  assert.equal(infantil.sizes[0].size, 'S');
+  assert.equal(D.saleProductLabel(infantil.name), 'Corbata Infantil');
 });
 
 test('el catálogo visible ordena tallas numéricas y letras sin alterar los precios ni el origen', () => {

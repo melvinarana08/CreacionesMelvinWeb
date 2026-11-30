@@ -81,6 +81,42 @@ async function jsonFetch(base, p, { method = 'GET', body, headers = {}, cookie }
 
 const cookieFrom = (setCookie) => setCookie.split(';')[0];
 
+test('el catálogo y las ventas nuevas usan las tallas directas de Corbata', async (t) => {
+  const { base, db, close } = await startServer();
+  t.after(close);
+  db.prepare('DELETE FROM products WHERE name IN (?, ?, ?, ?)').run('Corbata', 'Corbata Infatil', 'Corbata Infantil', 'Corbata Juvenil');
+  const insert = db.prepare('INSERT INTO products (name, size, price_cents) VALUES (?, ?, ?)');
+  insert.run('Corbata Infatil', 'S', 185);
+  insert.run('Corbata Juvenil', 'M', 200);
+  const asset = await jsonFetch(base, '/corbata.js');
+  assert.equal(asset.status, 200);
+  assert.match(asset.headers.get('content-type'), /^text\/javascript/);
+  const logged = await jsonFetch(base, '/api/catalog');
+  assert.equal(logged.status, 200);
+  assert.deepEqual(logged.data.catalog.filter(({ name }) => /^Corbata(?:$| )/.test(name)), [{
+    name: 'Corbata', sizes: [{ size: 'Infantil', priceCents: 185 }, { size: 'Juvenil', priceCents: 200 }],
+  }]);
+
+  const lines = [
+    { product: 'Corbata', size: 'Juvenil', unitPriceCents: 200, quantity: 1 },
+    { product: 'Corbata Infatil', size: 'S', unitPriceCents: 185, quantity: 1 },
+  ];
+  const received = await jsonFetch(base, '/api/sales', { method: 'POST', body: salePayload({ lines }) });
+  assert.equal(received.status, 201);
+  assert.deepEqual(received.data.sale.items.map(({ productName, size }) => [productName, size]), [
+    ['Corbata', 'Juvenil'], ['Corbata', 'Infantil'],
+  ]);
+  assert.equal(received.data.sale.totalCents, 385);
+  const invalid = await jsonFetch(base, '/api/sales', { method: 'POST', body: salePayload({ id: UUID2,
+    lines: [{ product: 'Corbata', size: 'S', unitPriceCents: 185, quantity: 1, customPrice: true }] }) });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.data.error.code, 'size_not_found');
+  const stale = await jsonFetch(base, '/api/sales', { method: 'POST', body: salePayload({ id: UUID3,
+    lines: [{ product: 'Corbata Juvenil', size: 'M', unitPriceCents: 185, quantity: 1 }] }) });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.data.error.code, 'price_changed');
+});
+
 test('el historial de Ventas se consulta sin sesión admin y pagina por folio', async (t) => {
   const { base, close } = await startServer();
   t.after(close);

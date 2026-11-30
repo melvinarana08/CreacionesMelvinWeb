@@ -47,10 +47,6 @@
         <button type="button" id="pricesBtn" class="btn btn-price-lookup" aria-label="Consultar precios del catálogo">🔎 Consultar precios</button>
       </div>
       <div id="categoryList" class="category-list" role="group" aria-label="Categorías"></div>
-      <div id="tieVariantPicker" class="size-picker" hidden>
-        <p class="picker-title" id="tieVariantLabel">Tipo de corbata</p>
-        <div id="tieVariantOptions" class="size-chips" role="group" aria-labelledby="tieVariantLabel"></div>
-      </div>
       <div id="sizePicker" class="size-picker" hidden>
         <p class="picker-title" id="pickerTitle"></p>
         <p class="picker-step" id="quantityStepLabel">1. Elegí la cantidad</p>
@@ -67,9 +63,9 @@
         </div>
         <p class="picker-step" id="sizeStepLabel">2. Elegí la talla</p>
         <div id="sizeChips" class="size-chips" role="group" aria-labelledby="sizeStepLabel" aria-describedby="sizeGuidance"></div>
-        <label class="manual-toggle"><input id="manualLineToggle" type="checkbox"> Talla y precio manuales (solo esta venta)</label>
+        <label class="manual-toggle"><input id="manualLineToggle" type="checkbox"> <span id="manualLineLabel">Talla y precio manuales (solo esta venta)</span></label>
         <div id="manualLineFields" class="manual-line-fields" hidden>
-          <label for="manualSizeInput">Talla manual
+          <label id="manualSizeField" for="manualSizeInput">Talla manual
             <input id="manualSizeInput" type="text" maxlength="20" placeholder="Ej. 4 o a medida" autocomplete="off">
           </label>
           <label for="manualPriceInput">Precio unitario (USD)
@@ -365,6 +361,6 @@
     <span id="appVersion" class="app-version" aria-live="polite"></span>
   </footer>
 
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/app.js?v=26"></script>
 </body>
 </html>

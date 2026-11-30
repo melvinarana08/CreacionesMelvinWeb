@@ -3,6 +3,8 @@
 // desde los tests (node:test). Sin dependencias del DOM para poder testearlo.
 'use strict';
 
+import { consolidateCorbataCatalog } from './corbata.js';
+
 const MAX_QTY = 99;
 const MAX_SIZE_LEN = 20;
 const STANDARD_SIZE_LABELS = new Map([
@@ -334,26 +336,10 @@ export function compareSizes(a, b) {
 }
 
 export function orderCatalogSizes(catalog) {
-  return catalog.map((product) => ({
+  return consolidateCorbataCatalog(catalog).map((product) => ({
     ...product,
     sizes: [...product.sizes].sort((a, b) => compareSizes(a.size, b.size)),
   }));
-}
-
-export function saleProductChoices(catalog) {
-  const find = (name) => catalog.find((product) => product.name.toLocaleLowerCase('es') === name);
-  const variants = [
-    { label: 'Infantil', product: find('corbata infantil') ?? find('corbata infatil') },
-    { label: 'Juvenil', product: find('corbata juvenil') },
-  ].filter((variant) => variant.product);
-  const ties = new Set(variants.map((variant) => variant.product));
-  let grouped = false;
-  return catalog.flatMap((product) => {
-    if (!ties.has(product)) return [{ name: product.name, product }];
-    if (grouped) return [];
-    grouped = true;
-    return [{ name: 'Corbata', variants }];
-  });
 }
 
 export function saleProductLabel(name) {

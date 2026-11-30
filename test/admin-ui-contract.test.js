@@ -10,6 +10,14 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const css = readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
 
+test('Corbata usa el selector de talla común y limita el ajuste manual al precio', () => {
+  const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  assert.doesNotMatch(html, /tieVariantPicker|tieVariantOptions/);
+  assert.match(html, /id="manualSizeField"[^>]*for="manualSizeInput"/);
+  assert.match(app, /\$\('manualSizeField'\)\.hidden = isCorbata\(product\.name\)/);
+  assert.match(app, /manualLineToggle'\)\.checked && !isCorbata\(state\.selectedCategory\)/);
+});
+
 test('la cabecera compacta agrupa los controles y deja una fila breve de estado', () => {
   assert.match(html, /class="header-actions"[\s\S]*?id="themeButton"[\s\S]*?id="syncBtn"[\s\S]*?id="statusBar"/);
   assert.match(css, /\.header-main\s*\{[^}]*align-items:\s*center/);
@@ -167,7 +175,7 @@ test('salir de administración regresa al panel de venta y el login permite volv
 
 test('el producto seleccionado queda resaltado y expone su estado accesible', () => {
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
-  assert.match(app, /const active = choice\.variants \? state\.selectingTie : state\.selectedCategory === choice\.name/);
+  assert.match(app, /const active = state\.selectedCategory === product\.name/);
   assert.match(app, /active \? ' selected' : ''/);
   assert.match(app, /setAttribute\('aria-pressed', String\(active\)\)/);
   assert.match(css, /\.category-list \.btn\.selected/);
@@ -253,17 +261,23 @@ test('barra móvil y layout tablet usan columnas seguras sin solaparse en paisaj
   assert.match(css, /\.qty-btn\s*\{[\s\S]*min-width:\s*48px/);
 });
 
-test('service worker y app están alineados en caché v25 y precargan el shell cambiado', () => {
+test('service worker y app están alineados en caché v26 y precargan el shell cambiado', () => {
   const sw = readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
-  assert.match(sw, /cm-sales-v25/);
-  assert.doesNotMatch(sw, /cm-sales-v24/);
+  assert.match(sw, /cm-sales-v26/);
+  assert.doesNotMatch(sw, /cm-sales-v25/);
   assert.match(sw, /keys\.filter\(\(k\) => k !== CACHE\).*caches\.delete\(k\)/);
-  for (const asset of ['/', '/index.html', '/styles.css', '/app.js']) assert.ok(sw.includes(`'${asset}'`));
+  for (const asset of ['/', '/index.html', '/styles.css', '/app.js?v=26', '/domain.js?v=26']) {
+    assert.ok(sw.includes(`'${asset}'`), `falta ${asset} en la precarga`);
+  }
+  assert.ok(html.includes('src="/app.js?v=26"'));
+  assert.ok(app.includes("from './domain.js?v=26'"));
+  assert.match(sw, /new Request\(url, \{ cache: 'reload' \}\)/);
   assert.match(sw, /'\/ui-interactions\.js'/);
   assert.match(sw, /'\/receipt-image\.js'/);
-  assert.match(app, /swVersion = 'v25'/);
-  assert.doesNotMatch(app, /swVersion = 'v24'/);
+  assert.match(sw, /'\/corbata\.js'/);
+  assert.match(app, /swVersion = 'v26'/);
+  assert.doesNotMatch(app, /swVersion = 'v25'/);
   assert.match(app, /from '\.\/ui-interactions\.js'/);
   assert.match(app, /from '\.\/receipt-image\.js'/);
 });
