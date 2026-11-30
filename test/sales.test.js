@@ -11,6 +11,7 @@ import {
   voidSale,
   getSale,
   listSales,
+  migrateCorbataCatalog,
   replaceCatalog,
   getCatalog,
 } from '../server/store.js';
@@ -43,6 +44,30 @@ const expectError = (fn, code, status) => {
 };
 
 // ---------- Validación y cálculo puros ----------
+
+test('la conversión persistente de Corbata es idempotente y conserva ventas anteriores', () => {
+  const db = openDb(':memory:');
+  try {
+    const legacy = [
+      { name: 'Corbata Infatil', sizes: [{ size: 'S', priceCents: 185 }] },
+      { name: 'Corbata Juvenil', sizes: [{ size: 'M', priceCents: 200 }] },
+      { name: 'Short', sizes: [{ size: 10, priceCents: 650 }] },
+    ];
+    const insert = db.prepare('INSERT INTO products (name, size, price_cents) VALUES (?, ?, ?)');
+    for (const { name, sizes } of legacy) for (const { size, priceCents } of sizes) insert.run(name, size, priceCents);
+    const sale = createSale(db, validInput({
+      lines: [{ product: 'Corbata Infatil', size: 'S', quantity: 1, unitPriceCents: 185 }],
+    }), legacy);
+    const historical = getSale(db, sale.id);
+    assert.equal(historical.items[0].size, 'S');
+    assert.equal(migrateCorbataCatalog(db), true);
+    assert.equal(migrateCorbataCatalog(db), false);
+    const rows = db.prepare('SELECT name, size, price_cents FROM products ORDER BY name, size').all()
+      .map(({ name, size, price_cents }) => [name, size, price_cents]);
+    assert.deepEqual(rows, [['Corbata', 'Infantil', 185], ['Corbata', 'Juvenil', 200], ['Short', 10, 650]]);
+    assert.deepEqual(getSale(db, historical.id), historical);
+  } finally { db.close(); }
+});
 
 test('validateSaleInput calcula subtotal y total con descuento 0', () => {
   const r = validateSaleInput(validInput(), catalog());

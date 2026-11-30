@@ -2,6 +2,7 @@
 // estricta (también usada para el reemplazo completo por parte de admin).
 import { readFileSync } from 'node:fs';
 import { toCents } from './money.js';
+import { corbataSize, isCorbata } from '../public/corbata.js';
 
 const MAX_NAME_LEN = 80;
 const MAX_SIZE_LEN = 20;
@@ -96,7 +97,7 @@ export function validateCatalog(catalog) {
     const seenSizes = new Set();
     const sizes = [];
     for (const s of entry.sizes) {
-      const size = normalizeSize(s.size);
+      const size = isCorbata(name) ? corbataSize(s.size) : normalizeSize(s.size);
       if (size === null) {
         throw new Error(`Talla inválida en ${name}: ${s.size}`);
       }

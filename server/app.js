@@ -51,6 +51,7 @@ const STATIC_FILES = new Map([
   ['/ui-interactions.js', { file: 'ui-interactions.js', type: 'text/javascript; charset=utf-8' }],
   ['/receipt-image.js', { file: 'receipt-image.js', type: 'text/javascript; charset=utf-8' }],
   ['/domain.js', { file: 'domain.js', type: 'text/javascript; charset=utf-8' }],
+  ['/corbata.js', { file: 'corbata.js', type: 'text/javascript; charset=utf-8' }],
   ['/storage.js', { file: 'storage.js', type: 'text/javascript; charset=utf-8' }],
   ['/api.js', { file: 'api.js', type: 'text/javascript; charset=utf-8' }],
   ['/printer.js', { file: 'printer.js', type: 'text/javascript; charset=utf-8' }],

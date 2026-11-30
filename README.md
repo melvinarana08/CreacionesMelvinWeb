@@ -17,6 +17,8 @@ Aplicación web móvil (PWA offline-first) para registrar ventas de ropa por tal
 ## Funcionalidades
 
 ### Venta (terminal, sin login)
+
+- Corbata se ofrece como un producto con las tallas Infantil y Juvenil. Cada talla usa su precio del catálogo.
 - Catálogo inicial desde `productos.json` (incluye **Short**), editable por admin.
 - Flujo de selección **producto → cantidad → talla explícita → agregar** (interfaz de chips,
   sin tabla horizontal). Incluye cantidades exactas de un toque **3, 6, 9 y 12**, conserva

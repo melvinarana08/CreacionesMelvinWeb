@@ -3,7 +3,8 @@
 // limpiar carrito → sincronizar con el servidor (idempotente por UUID).
 'use strict';
 
-import * as D from './domain.js';
+import * as D from './domain.js?v=26';
+import { isCorbata } from './corbata.js';
 import * as S from './storage.js';
 import * as Api from './api.js';
 import * as Printer from './printer.js';
@@ -26,7 +27,6 @@ const $ = (id) => document.getElementById(id);
 const state = {
   catalog: [],
   selectedCategory: null,
-  selectingTie: false,
   selectedSize: null,
   qty: 1,
   cart: S.loadCart(),
@@ -167,41 +167,19 @@ function showCatalogStatus(message, type = 'saving') {
 function renderCatalog() {
   const list = $('categoryList');
   list.replaceChildren();
-  const choices = D.saleProductChoices(state.catalog);
-  const ties = choices.find((choice) => choice.variants)?.variants;
-  if (!ties) state.selectingTie = false;
-  for (const [index, choice] of choices.entries()) {
-    const active = choice.variants ? state.selectingTie : state.selectedCategory === choice.name;
-    const btn = el('button', 'btn' + (active ? ' selected' : ''), choice.name);
+  for (const [index, product] of state.catalog.entries()) {
+    const active = state.selectedCategory === product.name;
+    const btn = el('button', 'btn' + (active ? ' selected' : ''), product.name);
     btn.type = 'button';
     btn.setAttribute('aria-pressed', String(active));
     btn.addEventListener('click', () => {
-      if (choice.variants && !state.selectingTie) state.selectedCategory = null;
-      state.selectingTie = Boolean(choice.variants);
-      if (choice.product) openPicker(choice.product);
+      openPicker(product);
       renderCatalog();
       list.children[index]?.focus({ preventScroll: true });
     });
     list.append(btn);
   }
 
-  const variantList = $('tieVariantOptions');
-  variantList.replaceChildren();
-  $('tieVariantPicker').hidden = !state.selectingTie;
-  if (state.selectingTie) {
-    for (const [index, { label, product }] of ties.entries()) {
-      const active = state.selectedCategory === product.name;
-      const button = el('button', 'btn' + (active ? ' selected' : ''), label);
-      button.type = 'button';
-      button.setAttribute('aria-pressed', String(active));
-      button.addEventListener('click', () => {
-        openPicker(product);
-        renderCatalog();
-        variantList.children[index]?.focus({ preventScroll: true });
-      });
-      variantList.append(button);
-    }
-  }
   const current = state.catalog.find((product) => product.name === state.selectedCategory);
   if (current) openPicker(current, true);
   else $('sizePicker').hidden = true;
@@ -221,6 +199,10 @@ function openPicker(product, keepSelection = false) {
     state.selectedSize = null;
   }
   $('pickerTitle').textContent = `${D.saleProductLabel(product.name)} — cantidad y talla`;
+  $('manualSizeField').hidden = isCorbata(product.name);
+  $('manualLineLabel').textContent = $('manualSizeField').hidden
+    ? 'Precio manual (solo esta venta)'
+    : 'Talla y precio manuales (solo esta venta)';
   $('sizeGuidance').hidden = true;
   $('sizeChips').removeAttribute('aria-invalid');
   const chips = $('sizeChips');
@@ -243,9 +225,12 @@ function openPicker(product, keepSelection = false) {
   $('sizePicker').hidden = false;
 }
 
+function usesManualSize() {
+  return $('manualLineToggle').checked && !isCorbata(state.selectedCategory);
+}
+
 function updateAddPreview() {
-  const manual = $('manualLineToggle').checked;
-  const size = manual ? D.normalizeSizeInput($('manualSizeInput').value) : state.selectedSize;
+  const size = usesManualSize() ? D.normalizeSizeInput($('manualSizeInput').value) : state.selectedSize;
   $('addLinePreview').textContent = D.formatAddPreview(state.selectedCategory, size, state.qty);
 }
 
@@ -2191,17 +2176,18 @@ async function init() {
     const button = event.currentTarget;
     const product = state.catalog.find((p) => p.name === state.selectedCategory);
     if (!product) {
-      (state.selectingTie ? $('tieVariantOptions') : $('categoryList')).querySelector('button')?.focus();
+      $('categoryList').querySelector('button')?.focus();
       return;
     }
     const manual = $('manualLineToggle').checked;
-    const size = manual ? D.normalizeSizeInput($('manualSizeInput').value) : state.selectedSize;
+    const manualSize = usesManualSize();
+    const size = manualSize ? D.normalizeSizeInput($('manualSizeInput').value) : state.selectedSize;
     if (size === null) {
-      $('sizeGuidance').textContent = manual ? 'Escribí una talla válida antes de agregar.' : 'Elegí una talla antes de agregar.';
+      $('sizeGuidance').textContent = manualSize ? 'Escribí una talla válida antes de agregar.' : 'Elegí una talla antes de agregar.';
       $('sizeGuidance').hidden = false;
-      if (!manual) $('sizeChips').setAttribute('aria-invalid', 'true');
+      if (!manualSize) $('sizeChips').setAttribute('aria-invalid', 'true');
       if (button.id === 'mobileAddLineBtn') {
-        (manual ? $('manualSizeInput') : $('sizeChips').querySelector('button'))?.focus();
+        (manualSize ? $('manualSizeInput') : $('sizeChips').querySelector('button'))?.focus();
       }
       return;
     }
@@ -2466,7 +2452,7 @@ async function renderAppVersion() {
     const res = await Api.fetchHealth();
     if (res.ok) serverVersion = res.data.version || '';
   } catch { /* sin conexión */ }
-  const swVersion = 'v25';
+  const swVersion = 'v26';
   const parts = [];
   if (serverVersion) parts.push(`v${serverVersion}`);
   parts.push(`cache ${swVersion}`);

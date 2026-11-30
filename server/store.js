@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { HttpError } from './errors.js';
 import { lineTotal } from './money.js';
 import { findProduct, findSize, normalizeSize, validateCatalog } from './catalog.js';
+import { CORBATA, consolidateCorbataCatalog, corbataSize, isCorbata, legacyCorbataVariant } from '../public/corbata.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_QTY = 99;
@@ -18,21 +19,25 @@ const MAX_DEVICE_ID = 64;
 
 // ---------- Catálogo ----------
 
+function writeCatalogRows(db, catalog) {
+  db.prepare('DELETE FROM products').run();
+  const insert = db.prepare('INSERT INTO products (name, size, price_cents) VALUES (?, ?, ?)');
+  for (const { name, sizes } of catalog) {
+    for (const { size, priceCents } of sizes) insert.run(name, size, priceCents);
+  }
+}
+
 /** Reemplaza el catálogo completo (operación de admin), transaccional. */
 export function replaceCatalog(db, catalog) {
   let clean;
   try {
-    clean = validateCatalog(catalog);
+    clean = consolidateCorbataCatalog(validateCatalog(catalog));
   } catch (e) {
     throw new HttpError(400, 'invalid_catalog', e.message);
   }
   db.exec('BEGIN');
   try {
-    db.prepare('DELETE FROM products').run();
-    const ins = db.prepare('INSERT INTO products (name, size, price_cents) VALUES (?, ?, ?)');
-    for (const p of clean) {
-      for (const s of p.sizes) ins.run(p.name, s.size, s.priceCents);
-    }
+    writeCatalogRows(db, clean);
     db.exec('COMMIT');
   } catch (e) {
     db.exec('ROLLBACK');
@@ -41,8 +46,7 @@ export function replaceCatalog(db, catalog) {
   return clean;
 }
 
-/** Lee el catálogo desde la tabla products. */
-export function getCatalog(db) {
+function readCatalogRows(db) {
   const rows = db.prepare('SELECT name, size, price_cents FROM products ORDER BY name, size').all();
   const byName = new Map();
   for (const r of rows) {
@@ -50,6 +54,26 @@ export function getCatalog(db) {
     byName.get(r.name).push({ size: r.size, priceCents: r.price_cents });
   }
   return [...byName.entries()].map(([name, sizes]) => ({ name, sizes }));
+}
+
+/** Presenta el catálogo en el formato vigente durante la transición de datos. */
+export function getCatalog(db) {
+  return consolidateCorbataCatalog(readCatalogRows(db));
+}
+
+/** Consolida las referencias antiguas en una operación explícita de despliegue. */
+export function migrateCorbataCatalog(db) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const current = readCatalogRows(db);
+    const next = consolidateCorbataCatalog(current);
+    if (next !== current) writeCatalogRows(db, next);
+    db.exec('COMMIT');
+    return next !== current;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 }
 
 // ---------- Ventas ----------
@@ -77,7 +101,9 @@ export function validateSaleInput(input, catalog) {
   let subtotalCents = 0;
   for (const raw of lines) {
     const product = typeof raw.product === 'string' ? raw.product.trim() : '';
-    const productEntry = findProduct(catalog, product);
+    const exactProduct = findProduct(catalog, product);
+    const legacy = exactProduct ? null : legacyCorbataVariant(product);
+    const productEntry = exactProduct ?? (legacy ? findProduct(catalog, CORBATA) : null);
     if (!productEntry) throw new HttpError(400, 'product_not_found', `Producto no existe en el catálogo: ${product}`);
 
     const size = normalizeSize(raw.size);
@@ -86,8 +112,14 @@ export function validateSaleInput(input, catalog) {
     if (raw.customPrice !== undefined && !manual) {
       throw new HttpError(400, 'invalid_custom_price', 'Indicador de precio manual inválido');
     }
-    const catalogPrice = findSize(productEntry, size);
-    if (!manual && catalogPrice === null) throw new HttpError(400, 'size_not_found', `Talla ${raw.size} no existe para ${product}`);
+    const tie = isCorbata(productEntry.name);
+    let resolvedSize = size;
+    if (legacy) resolvedSize = manual || size === legacy.oldSize ? legacy.size : null;
+    else if (tie) resolvedSize = corbataSize(size);
+    const catalogPrice = findSize(productEntry, resolvedSize);
+    if ((tie || !manual) && catalogPrice === null) {
+      throw new HttpError(400, 'size_not_found', `Talla ${raw.size} no existe para ${product}`);
+    }
 
     const quantity = raw.quantity;
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QTY) {
@@ -106,7 +138,7 @@ export function validateSaleInput(input, catalog) {
       );
     }
 
-    items.push({ productName: productEntry.name, size, unitPriceCents, quantity,
+    items.push({ productName: productEntry.name, size: resolvedSize, unitPriceCents, quantity,
       ...(manual ? { customPrice: true } : {}) });
     subtotalCents += lineTotal(unitPriceCents, quantity);
   }
