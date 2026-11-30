@@ -9,8 +9,8 @@ Base desplegada y fusionada `9493154`. Rama `feat/grouped-ticket-lines-quantity-
 
 ## Tasks
 
-- [x] T1 · S1 · Inline con verificación independiente · Corbata usa las tallas directas y recibe ventas pendientes del formato anterior. La suite pasó con 221 pruebas.
-- [ ] T2 · S2 · Inline con verificación independiente · Desplegar la versión, convertir el catálogo persistido y verificar LAN y Cloudflare antes del merge.
+- [x] T1 · S1 · Inline con verificación independiente · Corbata usa las tallas directas y recibe ventas pendientes del formato anterior. Pasaron 221 pruebas en `c81ac80`.
+- [x] T2 · S2 · Inline con verificación independiente · Versión `c81ac80` desplegada, catálogo convertido y verificado por LAN y Cloudflare.
 
 ## Log
 
@@ -29,3 +29,10 @@ Base desplegada y fusionada `9493154`. Rama `feat/grouped-ticket-lines-quantity-
 - Las pruebas reprodujeron la falta de la opción directa, la incompatibilidad de las ventas en cola y la precarga sin las rutas versionadas. Después del cambio pasaron `npm test` con 221 pruebas y `npm run check`.
 - Chromium cargó v26 sobre la caché de v25 y mostró exclusivamente Infantil y Juvenil con y sin red. Los módulos modificados tienen rutas versionadas y el Service Worker precarga las respuestas vigentes.
 - La verificación independiente pasó 115 pruebas enfocadas y confirmó la correspondencia entre HTML, módulos y precarga. La conversión persistente se comprobará en el servidor.
+
+### L4 · Despliegue v26
+
+- El servidor construyó la imagen desde el paquete del commit `c81ac80`, con checksum verificado. Antes de activarla, se respaldó SQLite y se validó que el respaldo contenía 138 ventas.
+- La conversión persistente dejó Corbata con Infantil a $1.85 y Juvenil a $2.00. Se comprobó que conserva el resto del catálogo, mantiene el historial disponible y se puede volver a ejecutar sin cambios. SQLite pasó la verificación de integridad.
+- Por LAN y HTTPS autenticado, la aplicación, el catálogo y la caché v26 respondieron correctamente. La verificación independiente confirmó el catálogo de LAN y la redirección del subdominio a Cloudflare Access.
+- Se revocó la credencial de prueba de HTTPS y se verificó que la regla de acceso por correo siguiera activa. GitHub registra las comprobaciones y el cierre del PR de esta entrega.
