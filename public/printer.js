@@ -3,7 +3,7 @@
 // Cero dependencias. Compatible con Android Chrome/Edge (Web Bluetooth).
 'use strict';
 
-import { groupReceiptLines } from './domain.js';
+import { groupReceiptLines } from './domain.js?v=27';
 
 // ---- Constantes ESC/POS ----
 

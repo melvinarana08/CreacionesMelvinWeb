@@ -8,7 +8,14 @@
   <meta name="theme-color" content="#0f766e">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css" fetchpriority="high">
+  <link rel="modulepreload" href="/domain.js?v=27" fetchpriority="low">
+  <link rel="modulepreload" href="/corbata.js" fetchpriority="low">
+  <link rel="modulepreload" href="/storage.js" fetchpriority="low">
+  <link rel="modulepreload" href="/api.js" fetchpriority="low">
+  <link rel="modulepreload" href="/ui-interactions.js" fetchpriority="low">
+  <link rel="modulepreload" href="/printer.js" fetchpriority="low">
+  <link rel="modulepreload" href="/receipt-image.js" fetchpriority="low">
 </head>
 <body>
   <header class="app-header">
@@ -358,9 +365,9 @@
   </dialog>
 
   <footer class="app-footer">
-    <span id="appVersion" class="app-version" aria-live="polite"></span>
+    <span id="appVersion" class="app-version" aria-live="polite">cache v27</span>
   </footer>
 
-  <script type="module" src="/app.js?v=26"></script>
+  <script type="module" src="/app.js?v=27"></script>
 </body>
 </html>
