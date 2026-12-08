@@ -1,7 +1,7 @@
 // receipt-image.js — modelo y render PNG de comprobantes, sin dependencias.
 'use strict';
 
-import { groupReceiptLines } from './domain.js';
+import { groupReceiptLines } from './domain.js?v=27';
 
 const DEFAULTS = Object.freeze({
   width: 720,

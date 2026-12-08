@@ -7,12 +7,14 @@
 //  - SELLER_TOKEN opcional: si se define, POST /api/sales exige X-Seller-Token.
 //  - CSP estricta (sin inline), nosniff, no-referrer, body con límite de tamaño.
 //  - Audit log de acciones administrativas.
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, statSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
+import { brotliCompressSync, gzipSync, constants as zlibConstants } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { HttpError } from './errors.js';
 import { createSessionStore, verifyPassword } from './auth.js';
+import { consolidateCorbataCatalog } from '../public/corbata.js';
 import {
   getCatalog,
   replaceCatalog,
@@ -118,15 +120,74 @@ function clientIp(req, trustProxy) {
   return req.socket.remoteAddress || 'unknown';
 }
 
-function sendJson(res, status, data, extraHeaders = {}) {
-  const body = JSON.stringify(data);
-  res.writeHead(status, {
+const COMPRESSIBLE_TYPES = /^(?:text\/|application\/(?:json|manifest\+json)|image\/svg\+xml)/i;
+const staticCache = new Map();
+
+function pickEncoding(req) {
+  const accept = String(req.headers['accept-encoding'] || '').toLowerCase();
+  if (/\bbr\b/.test(accept)) return 'br';
+  if (/\bgzip\b/.test(accept)) return 'gzip';
+  return 'identity';
+}
+
+function compressBuffer(buf, encoding, isStatic = false) {
+  if (encoding === 'br') {
+    return brotliCompressSync(buf, {
+      params: {
+        [zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_TEXT,
+        [zlibConstants.BROTLI_PARAM_QUALITY]: isStatic ? 5 : 4,
+      },
+    });
+  }
+  if (encoding === 'gzip') {
+    return gzipSync(buf, { level: isStatic ? 6 : 4 });
+  }
+  return buf;
+}
+
+function escapeHtml(text) {
+  return String(text)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function loadStaticAsset(filePath, contentType) {
+  const stat = statSync(filePath);
+  const sig = `${stat.mtimeMs}:${stat.size}`;
+  const cached = staticCache.get(filePath);
+  if (cached && cached.sig === sig) return cached;
+
+  const raw = readFileSync(filePath);
+  const compressible = COMPRESSIBLE_TYPES.test(contentType) && raw.length >= 256;
+  const entry = {
+    sig,
+    etag: `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`,
+    raw,
+    br: compressible ? compressBuffer(raw, 'br', true) : null,
+    gzip: compressible ? compressBuffer(raw, 'gzip', true) : null,
+  };
+  staticCache.set(filePath, entry);
+  return entry;
+}
+
+function sendJson(res, status, data, extraHeaders = {}, req = null) {
+  const raw = Buffer.from(JSON.stringify(data), 'utf8');
+  const encoding = req && raw.length >= 512 ? pickEncoding(req) : 'identity';
+  const payload = encoding === 'identity' ? raw : compressBuffer(raw, encoding, false);
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': Buffer.byteLength(body),
+    'Content-Length': payload.length,
     'Cache-Control': 'no-store',
     ...extraHeaders,
-  });
-  res.end(body);
+  };
+  if (encoding !== 'identity') {
+    headers['Content-Encoding'] = encoding;
+    headers['Vary'] = 'Accept-Encoding';
+  }
+  res.writeHead(status, headers);
+  res.end(payload);
 }
 
 function secureHeaders(res, isHtml = false) {
@@ -226,7 +287,7 @@ export function createApp(opts) {
     }
 
     if (method === 'GET' && pathname === '/api/catalog') {
-      return sendJson(res, 200, { catalog: toPublicCatalog(getCatalog(db)), generatedAt: new Date().toISOString() });
+      return sendJson(res, 200, { catalog: toPublicCatalog(getCatalog(db)), generatedAt: new Date().toISOString() }, {}, req);
     }
 
     // ---- Ventas (público en la red autorizada; X-Seller-Token si está activo) ----
@@ -243,7 +304,7 @@ export function createApp(opts) {
         !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
         throw new HttpError(400, 'invalid_sales_query', 'Folio o límite de ventas no válido');
       }
-      return sendJson(res, 200, listSaleHistory(db, { before, limit }));
+      return sendJson(res, 200, listSaleHistory(db, { before, limit }), {}, req);
     }
 
     if (method === 'POST' && pathname === '/api/sales') {
@@ -274,7 +335,7 @@ export function createApp(opts) {
     // ---- Clientes recordados ----
     if (method === 'GET' && pathname === '/api/clients') {
       const limit = Number(url.searchParams.get('limit')) || 50;
-      return sendJson(res, 200, { clients: listClients(db, limit) });
+      return sendJson(res, 200, { clients: listClients(db, limit) }, {}, req);
     }
 
     if (method === 'POST' && pathname === '/api/clients') {
@@ -303,7 +364,7 @@ export function createApp(opts) {
       }
       const status = url.searchParams.get('status') || 'pending';
       const limit = Number(url.searchParams.get('limit')) || 100;
-      return sendJson(res, 200, { encargos: listEncargos(db, { status, limit }) });
+      return sendJson(res, 200, { encargos: listEncargos(db, { status, limit }) }, {}, req);
     }
 
     if (method === 'POST' && pathname === '/api/encargos') {
@@ -412,7 +473,7 @@ export function createApp(opts) {
           ? url.searchParams.get('status')
           : null;
         const limit = Number(url.searchParams.get('limit')) || 100;
-        return sendJson(res, 200, { sales: listSales(db, { status, limit }) });
+        return sendJson(res, 200, { sales: listSales(db, { status, limit }) }, {}, req);
       }
 
       if (method === 'POST' && /^\/api\/admin\/sales\/[^/]+\/correct$/.test(pathname)) {
@@ -439,7 +500,7 @@ export function createApp(opts) {
 
       if (method === 'GET' && pathname === '/api/admin/audit') {
         const limit = Number(url.searchParams.get('limit')) || 200;
-        return sendJson(res, 200, { entries: listAudit(db, limit) });
+        return sendJson(res, 200, { entries: listAudit(db, limit) }, {}, req);
       }
 
       throw new HttpError(404, 'not_found', 'Endpoint admin no encontrado');
@@ -472,12 +533,56 @@ export function createApp(opts) {
       const isHtml = staticEntry.type.startsWith('text/html');
       secureHeaders(res, isHtml);
       const cache = staticEntry.noCache ? 'no-cache' : 'public, max-age=300';
-      res.writeHead(200, {
+      const encoding = pickEncoding(req);
+
+      if (isHtml) {
+        const asset = loadStaticAsset(filePath, staticEntry.type);
+        const catalogButtons = consolidateCorbataCatalog(toPublicCatalog(getCatalog(db)))
+          .map((p) => `<button type="button" class="btn" aria-pressed="false">${escapeHtml(p.name)}</button>`)
+          .join('');
+        const htmlText = asset.raw.toString('utf8').replace(
+          '<div id="categoryList" class="category-list" role="group" aria-label="Categorías"></div>',
+          `<div id="categoryList" class="category-list" role="group" aria-label="Categorías">${catalogButtons}</div>`
+        );
+        const htmlRaw = Buffer.from(htmlText, 'utf8');
+        const payload = encoding === 'identity' ? htmlRaw : compressBuffer(htmlRaw, encoding, false);
+        const headers = {
+          'Content-Type': staticEntry.type,
+          'Cache-Control': cache,
+          'Content-Length': payload.length,
+          'Vary': 'Accept-Encoding',
+        };
+        if (encoding !== 'identity') headers['Content-Encoding'] = encoding;
+        res.writeHead(200, headers);
+        res.end(payload);
+        return;
+      }
+
+      const asset = loadStaticAsset(filePath, staticEntry.type);
+      if (req.headers['if-none-match'] === asset.etag) {
+        res.writeHead(304, {
+          'Cache-Control': cache,
+          'ETag': asset.etag,
+          'Vary': 'Accept-Encoding',
+        });
+        res.end();
+        return;
+      }
+
+      const payload = (encoding === 'br' && asset.br)
+        || (encoding === 'gzip' && asset.gzip)
+        || asset.raw;
+      const usedEncoding = payload === asset.br ? 'br' : payload === asset.gzip ? 'gzip' : 'identity';
+      const headers = {
         'Content-Type': staticEntry.type,
         'Cache-Control': cache,
-        'Content-Length': readFileSync(filePath).length,
-      });
-      res.end(readFileSync(filePath));
+        'ETag': asset.etag,
+        'Content-Length': payload.length,
+      };
+      if (asset.br || asset.gzip) headers['Vary'] = 'Accept-Encoding';
+      if (usedEncoding !== 'identity') headers['Content-Encoding'] = usedEncoding;
+      res.writeHead(200, headers);
+      res.end(payload);
     } catch (err) {
       const status = err instanceof HttpError ? err.status : 500;
       const code = err instanceof HttpError ? err.code : 'internal';

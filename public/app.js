@@ -3,7 +3,7 @@
 // limpiar carrito → sincronizar con el servidor (idempotente por UUID).
 'use strict';
 
-import * as D from './domain.js?v=26';
+import * as D from './domain.js?v=27';
 import { isCorbata } from './corbata.js';
 import * as S from './storage.js';
 import * as Api from './api.js';
@@ -80,7 +80,7 @@ function updateMobileCartBar() {
 
 function renderCart() {
   const list = $('cartList');
-  list.replaceChildren();
+  const frag = document.createDocumentFragment();
   const subtotal = D.computeSubtotal(state.cart);
   const total = D.computeTotal(subtotal, state.discountCents);
 
@@ -119,8 +119,9 @@ function renderCart() {
       renderCart();
     });
     li.append(info, price, controls, rm);
-    list.append(li);
+    frag.append(li);
   }
+  list.replaceChildren(frag);
 
   const discountValid = D.validateDiscount(state.discountCents, subtotal);
   $('discountInput').value = state.discountCents > 0 ? (state.discountCents / 100).toFixed(2) : '';
@@ -166,19 +167,25 @@ function showCatalogStatus(message, type = 'saving') {
 
 function renderCatalog() {
   const list = $('categoryList');
-  list.replaceChildren();
-  for (const [index, product] of state.catalog.entries()) {
+  const frag = document.createDocumentFragment();
+  for (const product of state.catalog) {
     const active = state.selectedCategory === product.name;
     const btn = el('button', 'btn' + (active ? ' selected' : ''), product.name);
     btn.type = 'button';
     btn.setAttribute('aria-pressed', String(active));
     btn.addEventListener('click', () => {
       openPicker(product);
-      renderCatalog();
-      list.children[index]?.focus({ preventScroll: true });
+      for (const child of list.children) {
+        const isSelected = child === btn;
+        child.classList.toggle('selected', isSelected);
+        child.setAttribute('aria-pressed', String(isSelected));
+      }
+      btn.focus({ preventScroll: true });
     });
-    list.append(btn);
+    frag.append(btn);
   }
+  list.replaceChildren(frag);
+  list.dataset.catalogReady = 'true';
 
   const current = state.catalog.find((product) => product.name === state.selectedCategory);
   if (current) openPicker(current, true);
@@ -206,7 +213,7 @@ function openPicker(product, keepSelection = false) {
   $('sizeGuidance').hidden = true;
   $('sizeChips').removeAttribute('aria-invalid');
   const chips = $('sizeChips');
-  chips.replaceChildren();
+  const chipFrag = document.createDocumentFragment();
   for (const s of product.sizes) {
     const chip = el('button', 'btn' + (s.size === state.selectedSize ? ' selected' : ''), String(s.size));
     chip.type = 'button';
@@ -218,8 +225,9 @@ function openPicker(product, keepSelection = false) {
       chips.removeAttribute('aria-invalid');
       updateAddPreview();
     });
-    chips.append(chip);
+    chipFrag.append(chip);
   }
+  chips.replaceChildren(chipFrag);
   setQuantity(state.qty);
   updateAddPreview();
   $('sizePicker').hidden = false;
@@ -913,6 +921,7 @@ async function loadSaleHistory(before = null) {
     return;
   }
 
+  const frag = document.createDocumentFragment();
   for (const sale of result.data.sales) {
     const button = el('button', 'local-sale-button');
     button.type = 'button';
@@ -923,8 +932,9 @@ async function loadSaleHistory(before = null) {
       el('span', 'local-sale-total', D.formatUSD(sale.totalCents)),
     );
     button.addEventListener('click', () => viewHistorySale(sale.id, button));
-    list.append(button);
+    frag.append(button);
   }
+  list.append(frag);
   historyNextBefore = result.data.nextBefore;
   more.textContent = 'Cargar más ventas';
   more.hidden = historyNextBefore === null;
@@ -1007,6 +1017,7 @@ async function enterAdminPanel() {
 }
 
 async function loadAdminSales() {
+  $('adminSalesEmpty').hidden = true;
   const status = $('salesFilter').value;
   const res = await Api.adminListSales(state.admin.csrf, status);
   if (!res.ok) {
@@ -1018,13 +1029,14 @@ async function loadAdminSales() {
     return;
   }
   const list = $('adminSalesList');
-  list.replaceChildren();
   if (res.data.sales.length === 0) {
+    list.replaceChildren();
     $('adminSalesEmpty').textContent = 'Sin ventas.';
     $('adminSalesEmpty').hidden = false;
     return;
   }
   $('adminSalesEmpty').hidden = true;
+  const frag = document.createDocumentFragment();
   for (const sale of res.data.sales) {
     const li = el('li', 'admin-item' + (sale.status === 'voided' ? ' voided' : ''));
     const head = el('div', 'admin-item-head');
@@ -1076,8 +1088,9 @@ async function loadAdminSales() {
       }
     }
     li.append(actions);
-    list.append(li);
+    frag.append(li);
   }
+  list.replaceChildren(frag);
 }
 
 // ---- Detalle de venta (diálogo) ----
@@ -1563,12 +1576,11 @@ function switchEncargosSubtab(tabName) {
   $('encargosDeliveredSection').hidden = tabName !== 'delivered';
 }
 
-async function loadEncargos() {
+async function loadEncargos({ badgeOnly = false } = {}) {
   const token = S.hasSellerToken() ? S.getSellerToken() : null;
-  const [pendingRes, deliveredRes] = await Promise.all([
-    Api.fetchEncargos(token, 'pending'),
-    Api.fetchEncargos(token, 'delivered'),
-  ]);
+  const pendingPromise = Api.fetchEncargos(token, 'pending');
+  const deliveredPromise = badgeOnly ? Promise.resolve(null) : Api.fetchEncargos(token, 'delivered');
+  const [pendingRes, deliveredRes] = await Promise.all([pendingPromise, deliveredPromise]);
 
   if (pendingRes.ok && Array.isArray(pendingRes.data?.encargos)) {
     state.encargos = pendingRes.data.encargos;
@@ -1576,13 +1588,14 @@ async function loadEncargos() {
     state.encargos = [];
   }
 
-  const delivered = (deliveredRes.ok && Array.isArray(deliveredRes.data?.encargos)) ? deliveredRes.data.encargos : [];
-
   const count = state.encargos.length;
   $('encargosBadge').textContent = String(count);
   $('encargosBadge').hidden = count === 0;
   $('encargosCountText').textContent = String(count);
 
+  if (badgeOnly && $('encargosView').hidden) return;
+
+  const delivered = (deliveredRes?.ok && Array.isArray(deliveredRes.data?.encargos)) ? deliveredRes.data.encargos : [];
   renderEncargosSummary(state.encargos);
   renderEncargosClients(state.encargos);
   renderEncargosDelivered(delivered);
@@ -1903,13 +1916,15 @@ function renderCustomersList() {
     list.append(el('li', 'muted', 'No hay clientes guardados que coincidan.'));
     return;
   }
+  const frag = document.createDocumentFragment();
   for (const name of matches) {
     if (state.customerEditName === name) {
-      list.append(renderCustomerEditRow(name));
+      frag.append(renderCustomerEditRow(name));
     } else {
-      list.append(renderCustomerDisplayRow(name));
+      frag.append(renderCustomerDisplayRow(name));
     }
   }
+  list.append(frag);
 }
 
 function renderCustomerDisplayRow(name) {
@@ -2437,11 +2452,13 @@ async function init() {
   setQuantity(state.qty);
   renderCart();
   renderStatus();
-  renderAppVersion();
-  await refreshPendingCount();
-  await loadCatalog();
-  await loadClientsList();
-  await loadEncargos();
+  await Promise.allSettled([
+    renderAppVersion(),
+    refreshPendingCount(),
+    loadCatalog(),
+    loadClientsList(),
+    loadEncargos({ badgeOnly: true }),
+  ]);
   syncAll();
 }
 
@@ -2452,7 +2469,7 @@ async function renderAppVersion() {
     const res = await Api.fetchHealth();
     if (res.ok) serverVersion = res.data.version || '';
   } catch { /* sin conexión */ }
-  const swVersion = 'v26';
+  const swVersion = 'v27';
   const parts = [];
   if (serverVersion) parts.push(`v${serverVersion}`);
   parts.push(`cache ${swVersion}`);
