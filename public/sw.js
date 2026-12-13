@@ -1,14 +1,14 @@
 // sw.js — service worker offline-first (app shell en caché).
 // API: nunca se cachea (la cola local de IndexedDB cubre el offline).
-const CACHE = 'cm-sales-v27';
+const CACHE = 'cm-sales-v28';
 const PRECACHE = [
   '/',
   '/index.html',
   '/styles.css',
-  '/app.js?v=27',
+  '/app.js?v=28',
   '/ui-interactions.js',
   '/receipt-image.js',
-  '/domain.js?v=27',
+  '/domain.js?v=28',
   '/corbata.js',
   '/storage.js',
   '/api.js',
@@ -16,6 +16,8 @@ const PRECACHE = [
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/icon-maskable-192.png',
+  '/icons/icon-maskable-512.png',
 ];
 
 self.addEventListener('install', (event) => {

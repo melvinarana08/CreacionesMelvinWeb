@@ -101,6 +101,21 @@ anteriores/posteriores en el historial administrativo (esquema SQLite v3).
 
 ---
 
+## Instalar en celular o computadora
+
+La app se puede instalar desde una conexión **HTTPS** (por ejemplo, el subdominio protegido) o desde `localhost` para pruebas. El enlace de la LAN por HTTP no cumple el requisito de
+origen seguro del navegador para instalar una PWA.
+
+- **Android (Chrome/Edge):** abre la dirección HTTPS; toca **Instalar app** en la cabecera
+  (o usa la opción de instalación del navegador) y confirma **Instalar**.
+- **iPhone/iPad (Safari):** abre la dirección HTTPS, toca **Compartir** y luego **Agregar a
+  pantalla de inicio**. iOS no ofrece el prompt `beforeinstallprompt` que usan Chrome/Edge.
+- **PC (Chrome/Edge):** abre la dirección HTTPS; usa **Instalar app** en la cabecera o el
+  icono de instalación que aparece en la barra de direcciones.
+
+La app instalada abre sin la barra del navegador. La venta queda en cola local cuando no
+hay conexión y se sincroniza al recuperarla.
+
 ## Requisitos
 
 - Node.js **24+** (usa `node:sqlite`, estable en 24; funciona igual en contenedor `node:24-alpine`).

@@ -125,10 +125,35 @@ h3 { font-size: .95rem; }
   overflow-y: auto;
 }
 .nav-close { align-self: flex-end; min-height: 44px; }
-@media (min-width: 1100px) {
+@media (min-width: 900px) {
   .nav-toggle, .nav-close, .nav-backdrop { display: none !important; }
   .side-nav { top: 76px; bottom: calc(54px + env(safe-area-inset-bottom)); width: 210px; box-shadow: none; }
-  #saleView, #encargosView, #customersView, #receiptView, #adminView, #saleHistoryView { margin-left: max(226px, calc((100vw - 1040px + 210px) / 2)); margin-right: auto; }
+  #saleView, #encargosView, #customersView, #receiptView, #adminView, #saleHistoryView { margin-left: 226px; margin-right: auto; width: min(calc(100% - 226px), 1280px); max-width: none; }
+}
+
+.install-app-btn {
+  background: #fff;
+  color: var(--teal-dark);
+  border-color: #fff;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.install-app-btn:active { background: #f1f5f9; }
+.install-app-btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.eink-mode .install-app-btn:focus-visible { outline-color: #000; }
+.install-hint {
+  margin: .5rem 1rem 0;
+  padding: .6rem .75rem;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--teal-dark);
+  font-size: .9rem;
+  font-weight: 600;
+}
+.install-hint:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+@media (min-width: 900px) {
+  .install-hint { margin-left: 226px; max-width: 640px; }
 }
 .nav-btn {
   background: var(--card);
@@ -652,6 +677,16 @@ select:focus-visible { outline: 3px solid var(--teal); outline-offset: 1px; }
   .mobile-cart-bar {
     display: none !important;
   }
+  /* Estación de venta: objetivos táctiles grandes, sin scroll horizontal.
+     En tablet de 10.1" (800–960px CSS) el dedo necesita 48px y el total
+     se lee de un vistazo aunque el carrito esté fijo a la derecha. */
+  .category-list .btn { min-height: 52px; font-size: 1.05rem; font-weight: 700; }
+  .qty-btn { width: 52px; height: 52px; min-width: 52px; min-height: 52px; }
+  .qty-preset { min-height: 48px; font-size: 1.05rem; }
+  .size-chips .btn { min-height: 48px; min-width: 56px; font-size: 1rem; }
+  .picker-add-row .btn-primary { min-height: 52px; min-width: 140px; font-size: 1.05rem; }
+  .meta-row.total { font-size: 1.45rem; }
+  #finishBtn { min-height: 56px; font-size: 1.15rem; }
 }
 
 /* Clientes y campos de texto */
