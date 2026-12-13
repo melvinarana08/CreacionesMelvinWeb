@@ -18,6 +18,30 @@ política de Cloudflare Access debe proteger todo el subdominio. El host configu
 `SECURE_COOKIE_HOST` emite una cookie de administración segura y el acceso HTTP local
 conserva su configuración. IndexedDB y la sesión del navegador son independientes por origen.
 
+## 22. Workflow ODD proporcional en lugar de cuatro etapas
+
+- **Decisión:** `.hermes/skills/creaciones-change-workflow/SKILL.md` aplica ODD proporcional
+  (`odd-development`, `odd-review`, `engram-memory`) y sustituye el workflow de cuatro etapas de
+  la decisión 14. La clasificación depende de la recuperabilidad, no del número de archivos ni de
+  un contrato obligatorio: `odd/tasks/<feature>.md` con espejo en Engram (`project=creaciones-melvin`,
+  `topic_key=odd/<feature>/tasks`) se usa solo para features grandes. Los artefactos `cm/{change}/*`
+  ya guardados se conservan legibles y no se reescriben.
+- **Perfiles:** los perfiles dedicados aprobados se retiraron; quedan `default`, `director` y
+  `personal`, y no se recrean bots de infraestructura, seguridad, mapper o writer por rol.
+  Desarrollo trabaja en `default` con especialistas efímeros de solo lectura para revisión,
+  sin tocar las demás áreas.
+- **Por qué:** la ceremonia fija y el routing por cantidad de archivos añadían pasos sin reducir
+  riesgo real en una app pequeña; ODD mantiene la verificación proporcional al riesgo y deja
+  evidencia recuperable solo cuando el trabajo la necesita.
+- **Límites:** se conservan sin cambios cero dependencias, dinero en centavos enteros, ventas
+  append-only con anulación por motivo, aislamiento de Gym OS, invariantes PWA/offline/SW y los
+  gates `npm test` + `npm run check` para cambios funcionales y la política TDD previa de dinero,
+  anulaciones, catálogo, sesiones y seguridad. No se infiere una desactivación de TDD de la retirada
+  de SDD. El procedimiento de despliegue que figura en la skill es un snapshot histórico, no una
+  autorización vigente: desplegar requiere preflight explícito con el operador.
+- **Reversión:** restaurar la versión anterior de la skill desde git y retirar este apartado;
+  no modifica la aplicación, su esquema, su despliegue ni la memoria Engram existente.
+
 ## 21. Edición y borrado del directorio de clientes
 
 - **Alcance solo directorio:** renombrar o borrar toca exclusivamente la tabla `clients` y la
