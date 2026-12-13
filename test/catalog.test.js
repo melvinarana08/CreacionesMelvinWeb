@@ -31,11 +31,11 @@ test('loadSeed carga productos.json real incluyendo Short', () => {
 test('loadSeed convierte precios a centavos enteros', () => {
   const catalog = loadSeed(SEED);
   const camisas = findProduct(catalog, 'Camisas');
-  assert.equal(findSize(camisas, 3), 500);
-  assert.equal(findSize(camisas, 15), 650);
+  assert.equal(findSize(camisas, 3), 550);
+  assert.equal(findSize(camisas, 15), 700);
   const beige = findProduct(catalog, 'Falda Beige');
-  assert.equal(findSize(beige, 10), 775);
-  assert.equal(findSize(beige, 14), 875);
+  assert.equal(findSize(beige, 10), 800);
+  assert.equal(findSize(beige, 14), 900);
 });
 
 test('findSize devuelve null si la talla no existe', () => {
@@ -146,7 +146,11 @@ test('toPublicCatalog expone solo datos seguros', () => {
     assert.ok(typeof p.name === 'string');
     assert.ok(Array.isArray(p.sizes));
     for (const s of p.sizes) {
-      assert.ok(Number.isInteger(s.size));
+      assert.ok(
+        (Number.isInteger(s.size) && s.size >= 1) ||
+          (typeof s.size === 'string' && s.size.trim().length > 0),
+        `talla insegura en ${p.name}: ${JSON.stringify(s.size)}`
+      );
       assert.ok(Number.isInteger(s.priceCents));
     }
   }

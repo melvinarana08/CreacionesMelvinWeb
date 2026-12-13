@@ -4,6 +4,12 @@ Todas las fechas en hora local del autor. Formato inspirado en [Keep a Changelog
 
 ## [Unreleased]
 
+### Catálogo local sincronizado con producción
+- `productos.json` actualizado desde `GET http://192.168.1.134:3002/api/catalog`, snapshot `2026-12-13T18:27:15Z`: 10 productos y 86 variantes, frente a 5 productos y 57 variantes anteriores; 38 precios corregidos y 29 variantes añadidas, sin eliminaciones.
+- Incluye Chalecos, Corbata, Corbatín, Traje Policia y Traje Soldado, además de Faldas talla 17 y Pantalones talla 16. Nombres y tallas conservados exactamente como en el servidor; `Corbata` presenta Infantil y Juvenil como variantes de una entrada.
+- Regresiones del seed actualizadas para precios vigentes y tallas numéricas, letras y Unitalla; `toPublicCatalog` acepta tallas enteras o de letras no vacías. La API/SQLite sigue siendo la autoridad: esta copia no se actualiza automáticamente desde el panel.
+- Solo sincronización del archivo local autorizada por el usuario: sin resembrar SQLite, modificar producción ni desplegar. La extensión puede importar el seed actualizado o una exportación de la respuesta API con su formato correspondiente.
+
 ### Ventas móviles e historial
 
 - Cabecera compacta y barra móvil con **Agregar** y **Ver venta**.
