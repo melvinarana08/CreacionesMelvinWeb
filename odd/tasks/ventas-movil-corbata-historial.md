@@ -18,7 +18,7 @@ Rama `feat/grouped-ticket-lines-quantity-ux`, base `8f80e56`. Entrega `single-pr
 - [x] T1 · S1–S2 · Inline · Encabezado compacto y acciones móviles verificadas a 320 y 390 px.
 - [x] T2 · S3–S4 · Inline · Corbata agrupada, variantes y precios conservados, tallas ordenadas en pantalla. Pruebas de dominio y navegador aprobadas.
 - [x] T3 · S5–S7 · Inline, con verificación independiente · Historial de lectura, comprobantes compartidos y divisores. Pruebas de permisos, pantalla, PNG y bytes térmicos aprobadas.
-- [ ] T4 · S8 · Inline, con verificación independiente de la configuración · Verificar la compatibilidad de LAN y HTTPS con la misma aplicación. El despliegue requiere confirmar la cuenta, el acceso al servidor y el preflight.
+- [x] T4 · S8 · Inline, con verificación independiente · Release `9493154` activo en LAN y HTTPS mediante Cloudflare Access. Manual en `docs/despliegue-v25-cloudflare.md`.
 
 ## Log
 
@@ -48,3 +48,20 @@ Se recibieron dos capturas de la vista móvil de Ventas, incluida la barra «Ver
 - En un workspace temporal, `npm test` pasó 218 pruebas, `npm run check` terminó con código 0 y las cuatro comprobaciones adicionales pasaron. No se reprodujeron bloqueos introducidos por el cambio.
 - El hash de la base se mantuvo tras consultas rechazadas y mutaciones sin autorización. La compatibilidad anterior de las cookies y de los comprobantes de un producto se conservó. El comprobante guardado en el dispositivo es una copia histórica que puede preceder a una corrección o anulación en el servidor.
 - La implementación local de S8 quedó verificada. El túnel, el control de acceso y la disponibilidad desde el dominio requieren el preflight real.
+
+### L5 · Entrega local y estado del despliegue
+
+- El commit `9493154` entrega T1–T3 y la preparación local de T4. Se incluyeron solo los cambios de esta iteración.
+- La evaluación nativa del rango comprometido devolvió riesgo `medium`, `review_due=false` y `under_budget`. La comprobación de permisos se hizo de forma independiente.
+- El despliegue de T4 quedó abierto hasta confirmar con el operador la sesión de Cloudflare y el acceso al servidor.
+
+### L6 · Autorización de despliegue
+
+> Ya tienes mi sesión de cloudflare y también ya sabes como conectarte a gym-node-02 via tailscale si puedes hacerlo hazlo si no deja todo listo y documentado para hacerlo
+
+- La sesión de Cloudflare confirmó una zona activa y un nombre disponible. SSH por Tailscale confirmó `gym-node-02`, el release v24 y el volumen de producción.
+- Se publicó `9493154` con el mismo volumen SQLite. El respaldo previo pasó el checksum y SQLite confirmó esquema v3 e integridad antes y después del despliegue.
+- Cloudflare usa un túnel dedicado y una aplicación de Access con PIN limitada inicialmente a la cuenta autorizada. La ruta valida el JWT en el conector. La consulta anónima fue redirigida a Access.
+- El shell, el servicio de salud, la caché v25 y el historial respondieron 200 en una prueba autorizada por HTTPS. Una consulta estable al historial coincidió con LAN. Administración respondió 401 sin sesión propia.
+- Se retiraron la credencial y la política temporales de prueba. Guía de operación y rollback en `docs/despliegue-v25-cloudflare.md`.
+- La comprobación independiente confirmó el contenedor saludable, el volumen persistente, el historial en LAN, la redirección pública a Access, la política de PIN, el JWT exigido en el túnel y el DNS con proxy.
