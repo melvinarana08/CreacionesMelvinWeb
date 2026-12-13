@@ -9,7 +9,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/styles.css" fetchpriority="high">
-  <link rel="modulepreload" href="/domain.js?v=27" fetchpriority="low">
+  <link rel="modulepreload" href="/domain.js?v=28" fetchpriority="low">
   <link rel="modulepreload" href="/corbata.js" fetchpriority="low">
   <link rel="modulepreload" href="/storage.js" fetchpriority="low">
   <link rel="modulepreload" href="/api.js" fetchpriority="low">
@@ -24,6 +24,7 @@
       <h1>Creaciones Melvin</h1>
     </div>
     <div class="header-actions">
+      <button type="button" id="installAppBtn" class="btn btn-small install-app-btn" hidden>Instalar app</button>
       <button type="button" id="themeButton" class="btn btn-small theme-control" aria-label="Tema actual: Claro. Cambiar a Noche">☀️</button>
       <span id="themeStatus" class="theme-status" role="status" aria-live="polite" aria-atomic="true"></span>
       <button type="button" id="syncBtn" class="btn btn-small" aria-label="Sincronizar" aria-describedby="syncStatus"><span aria-hidden="true">↻</span> <span class="header-control-label">Sincronizar</span></button>
@@ -35,6 +36,8 @@
       <span id="syncStatus" class="sync-status" role="status" aria-live="polite" aria-atomic="true"></span>
     </div>
   </header>
+
+  <p id="installHint" class="install-hint" tabindex="-1" hidden>En iPhone o iPad: tocá <strong>Compartir</strong> y después <strong>Agregar a pantalla de inicio</strong>.</p>
 
   <button type="button" id="navBackdrop" class="nav-backdrop" aria-label="Cerrar menú" hidden></button>
   <nav id="sideNav" class="side-nav" aria-label="Navegación principal" hidden>
@@ -365,9 +368,9 @@
   </dialog>
 
   <footer class="app-footer">
-    <span id="appVersion" class="app-version" aria-live="polite">cache v27</span>
+    <span id="appVersion" class="app-version" aria-live="polite">cache v28</span>
   </footer>
 
-  <script type="module" src="/app.js?v=27"></script>
+  <script type="module" src="/app.js?v=28"></script>
 </body>
 </html>

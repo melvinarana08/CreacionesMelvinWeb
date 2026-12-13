@@ -3,7 +3,7 @@
 // limpiar carrito → sincronizar con el servidor (idempotente por UUID).
 'use strict';
 
-import * as D from './domain.js?v=27';
+import * as D from './domain.js?v=28';
 import { isCorbata } from './corbata.js';
 import * as S from './storage.js';
 import * as Api from './api.js';
@@ -847,7 +847,7 @@ function closeNavigation(restoreFocus = false) {
   $('navBackdrop').hidden = true;
   $('navToggleBtn').setAttribute('aria-expanded', 'false');
   $('navToggleBtn').setAttribute('aria-label', 'Abrir menú');
-  if (window.matchMedia?.('(min-width: 1100px)').matches) $('sideNav').hidden = false;
+  if (window.matchMedia?.('(min-width: 900px)').matches) $('sideNav').hidden = false;
   if (restoreFocus && wasOpen) $('navToggleBtn').focus();
 }
 
@@ -2147,6 +2147,45 @@ function cycleTheme() {
   S.saveTheme(nextTheme);
 }
 
+// Instalación PWA: Chrome/Edge disparan beforeinstallprompt cuando la app es
+// instalable; Safari iOS no, por eso ahí el botón muestra la instrucción manual.
+// Una vez instalada (appinstalled o display-mode standalone) el botón desaparece.
+let deferredInstallPrompt = null;
+let installPromptDismissed = false;
+
+function isStandaloneDisplay() {
+  return window.matchMedia?.('(display-mode: standalone)').matches
+    || window.navigator.standalone === true;
+}
+
+function isIosLike() {
+  const ua = window.navigator.userAgent || '';
+  return /iphone|ipad|ipod/i.test(ua)
+    || (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
+}
+
+function updateInstallButton() {
+  const btn = $('installAppBtn');
+  if (!btn) return;
+  if (isStandaloneDisplay()) {
+    btn.hidden = true;
+    return;
+  }
+  if (deferredInstallPrompt && !installPromptDismissed) {
+    btn.hidden = false;
+    btn.textContent = 'Instalar app';
+    btn.removeAttribute('aria-describedby');
+    return;
+  }
+  if (!deferredInstallPrompt && isIosLike()) {
+    btn.hidden = false;
+    btn.textContent = 'Instalar app';
+    btn.setAttribute('aria-describedby', 'installHint');
+    return;
+  }
+  btn.hidden = true;
+}
+
 async function init() {
   applyTheme(S.loadTheme());
 
@@ -2154,6 +2193,38 @@ async function init() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch((e) => console.error('SW:', e));
   }
+
+  // Instalación PWA
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    updateInstallButton();
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    updateInstallButton();
+  });
+  $('installAppBtn')?.addEventListener('click', async () => {
+    const hint = $('installHint');
+    if (!deferredInstallPrompt) {
+      if (hint) {
+        hint.hidden = false;
+        hint.focus({ preventScroll: true });
+      }
+      return;
+    }
+    const promptEvent = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    try {
+      promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (choice?.outcome !== 'accepted') installPromptDismissed = true;
+    } catch {
+      installPromptDismissed = true;
+    }
+    updateInstallButton();
+  });
+  updateInstallButton();
 
   // Micro-interacción háptica sutil para dispositivos táctiles
   const triggerHaptic = (ms = 12) => {
@@ -2394,7 +2465,7 @@ async function init() {
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }
   });
-  window.matchMedia?.('(min-width: 1100px)').addEventListener?.('change', () => closeNavigation());
+  window.matchMedia?.('(min-width: 900px)').addEventListener?.('change', () => closeNavigation());
   closeNavigation();
   $('navSalesBtn').addEventListener('click', showSaleView);
   $('navHistoryBtn').addEventListener('click', showSaleHistory);
@@ -2469,7 +2540,7 @@ async function renderAppVersion() {
     const res = await Api.fetchHealth();
     if (res.ok) serverVersion = res.data.version || '';
   } catch { /* sin conexión */ }
-  const swVersion = 'v27';
+  const swVersion = 'v28';
   const parts = [];
   if (serverVersion) parts.push(`v${serverVersion}`);
   parts.push(`cache ${swVersion}`);

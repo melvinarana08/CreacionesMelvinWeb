@@ -70,7 +70,7 @@ test('navigation exposes desktop sidebar and mobile dismissible drawer with prot
   }
   assert.match(html, /id="navToggleBtn"[^>]*aria-controls="sideNav"[^>]*aria-expanded="false"/);
   assert.match(html, /id="sideNav"[^>]*aria-label="Navegación principal"/);
-  assert.match(css, /@media \(min-width: 1100px\)[\s\S]*\.side-nav/);
+  assert.match(css, /@media \(min-width: 900px\)[\s\S]*\.side-nav/);
   assert.match(css, /\.nav-backdrop/);
   assert.match(app, /event\.key === 'Escape'[\s\S]*closeNavigation\(true\)/);
   assert.match(app, /adminLink'\)\.addEventListener\('click', showAdminLogin\)/);
@@ -261,25 +261,61 @@ test('barra móvil y layout tablet usan columnas seguras sin solaparse en paisaj
   assert.match(css, /\.qty-btn\s*\{[\s\S]*min-width:\s*48px/);
 });
 
-test('service worker y app están alineados en caché v27 y precargan el shell cambiado', () => {
+test('service worker y app están alineados en caché v28 y precargan el shell cambiado', () => {
   const sw = readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
-  assert.match(sw, /cm-sales-v27/);
-  assert.doesNotMatch(sw, /cm-sales-v26/);
+  assert.match(sw, /cm-sales-v28/);
+  assert.doesNotMatch(sw, /cm-sales-v27/);
   assert.match(sw, /keys\.filter\(\(k\) => k !== CACHE\).*caches\.delete\(k\)/);
-  for (const asset of ['/', '/index.html', '/styles.css', '/app.js?v=27', '/domain.js?v=27']) {
+  for (const asset of ['/', '/index.html', '/styles.css', '/app.js?v=28', '/domain.js?v=28']) {
     assert.ok(sw.includes(`'${asset}'`), `falta ${asset} en la precarga`);
   }
-  assert.ok(html.includes('src="/app.js?v=27"'));
-  assert.ok(app.includes("from './domain.js?v=27'"));
+  assert.ok(html.includes('src="/app.js?v=28"'));
+  assert.ok(app.includes("from './domain.js?v=28'"));
   assert.match(sw, /new Request\(url, \{ cache: 'reload' \}\)/);
   assert.match(sw, /'\/ui-interactions\.js'/);
   assert.match(sw, /'\/receipt-image\.js'/);
   assert.match(sw, /'\/corbata\.js'/);
-  assert.match(app, /swVersion = 'v27'/);
-  assert.doesNotMatch(app, /swVersion = 'v26'/);
+  assert.match(app, /swVersion = 'v28'/);
+  assert.doesNotMatch(app, /swVersion = 'v27'/);
   assert.match(app, /from '\.\/ui-interactions\.js'/);
   assert.match(app, /from '\.\/receipt-image\.js'/);
+});
+
+test('PWA instalable: manifiesto con iconos any y maskable y botón de instalación propio', () => {
+  const manifest = JSON.parse(readFileSync(path.join(ROOT, 'public', 'manifest.webmanifest'), 'utf8'));
+  assert.equal(manifest.id, '/');
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.start_url, '/');
+  assert.equal(manifest.scope, '/');
+  const purposes = manifest.icons.map((i) => i.purpose).sort();
+  assert.deepEqual(purposes, ['any', 'any', 'maskable', 'maskable']);
+  for (const icon of manifest.icons) {
+    assert.ok(icon.src.startsWith('/icons/'), `icono fuera de /icons/: ${icon.src}`);
+    assert.ok(icon.sizes.includes('x'), `tamaño inválido: ${icon.sizes}`);
+    assert.ok(icon.type === 'image/png', `tipo inválido: ${icon.type}`);
+    const png = readFileSync(path.join(ROOT, 'public', icon.src.slice(1)));
+    assert.equal(png.readUInt32BE(16), Number(icon.sizes.split('x')[0]), `ancho PNG incorrecto: ${icon.src}`);
+    assert.equal(png.readUInt32BE(20), Number(icon.sizes.split('x')[1]), `alto PNG incorrecto: ${icon.src}`);
+  }
+  assert.ok(html.includes('id="installAppBtn"'), 'falta el botón Instalar app');
+  assert.ok(html.includes('id="installHint"'), 'falta la instrucción de instalación iOS');
+  assert.match(html, /Agregar a pantalla de inicio/);
+  const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  assert.match(app, /beforeinstallprompt/);
+  assert.match(app, /appinstalled/);
+  assert.match(app, /display-mode: standalone/);
+  assert.match(app, /deferredInstallPrompt\.prompt|promptEvent\.prompt\(\)/);
+  assert.match(app, /userChoice/);
+  assert.match(app, /installPromptDismissed/);
+});
+
+test('la navegación permanente aparece desde 900px y la tablet usa ancho pleno', () => {
+  assert.match(css, /@media \(min-width: 900px\) \{[\s\S]*?\.side-nav \{[^}]*width: 210px/);
+  assert.ok(css.includes('margin-left: 226px; margin-right: auto; width: min(calc(100% - 226px), 1280px)'), 'el contenido debe descontar el ancho del riel lateral');
+  const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  assert.match(app, /matchMedia\?\.\('\(min-width: 900px\)'\)/);
+  assert.doesNotMatch(css, /@media \(min-width: 1100px\)/);
 });
 
 test('correction reuses sale cart without writing offline queue or creating a sale', () => {

@@ -32,19 +32,26 @@ function chunk(type, data) {
   return Buffer.concat([len, typeBuf, data, crc]);
 }
 
-/** Dibuja el icono: fondo teal, rectángulo crema (etiqueta) + barra oscura. */
-function render(size) {
+/**
+ * Dibuja el icono: fondo teal, rectángulo crema (etiqueta) + barra oscura.
+ * `safe` = true para maskable: la marca ocupa solo el círculo central
+ * (zona segura del 20% en cada borde) y el fondo cubre todo el lienzo,
+ * para que la máscara de Android no recorte el logo.
+ */
+function render(size, { safe = false } = {}) {
+  const scale = safe ? 0.6 : 1;
+  const off = Math.floor((size - size * scale) / 2);
   const rows = [];
-  const barTop = Math.floor(size * 0.52);
-  const barH = Math.floor(size * 0.14);
-  const labelH = Math.floor(size * 0.10);
+  const barTop = off + Math.floor(size * scale * 0.52);
+  const barH = Math.floor(size * scale * 0.14);
+  const labelH = Math.floor(size * scale * 0.10);
   for (let y = 0; y < size; y++) {
     const row = Buffer.alloc(size * 4 + 1);
     row[0] = 0; // filtro none
     for (let x = 0; x < size; x++) {
       const inBar = y >= barTop && y < barTop + barH;
       const inLabel = y >= barTop - labelH && y < barTop;
-      const inLabelW = x >= Math.floor(size * 0.18) && x < Math.floor(size * 0.82);
+      const inLabelW = x >= off + Math.floor(size * scale * 0.18) && x < off + Math.floor(size * scale * 0.82);
       const c = inBar ? TEAL_DARK : inLabel && inLabelW ? CREAM : TEAL;
       row[x * 4 + 1] = c[0];
       row[x * 4 + 2] = c[1];
@@ -68,6 +75,12 @@ function render(size) {
 
 for (const size of [192, 512]) {
   const p = path.join(OUT, `icon-${size}.png`);
-  writeFileSync(p, render(size));
-  console.log('generado', p, Buffer.byteLength(render(size)), 'bytes');
+  const png = render(size);
+  writeFileSync(p, png);
+  console.log('generado', p, Buffer.byteLength(png), 'bytes');
+
+  const mp = path.join(OUT, `icon-maskable-${size}.png`);
+  const mpng = render(size, { safe: true });
+  writeFileSync(mp, mpng);
+  console.log('generado', mp, Buffer.byteLength(mpng), 'bytes');
 }

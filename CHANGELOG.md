@@ -4,6 +4,13 @@ Todas las fechas en hora local del autor. Formato inspirado en [Keep a Changelog
 
 ## [Unreleased]
 
+### PWA instalable y venta optimizada para tablet
+- Manifiesto PWA con `id`, orientación libre e iconos adaptativos `maskable` 192×192/512×512, además de los iconos estándar existentes.
+- Botón **Instalar app** que invoca la instalación nativa de Chrome/Edge cuando el navegador la ofrece; en Safari iOS indica **Compartir → Agregar a pantalla de inicio**. El botón desaparece al instalar.
+- En tablets, navegación lateral permanente desde 900px CSS y estación de venta de dos columnas; en celular y tablet vertical se conserva el menú desplegable.
+- Aumentados los objetivos táctiles de selección a 48–56px y destacado el total del carrito para lectura rápida. El layout medido no tiene scroll horizontal.
+- Service worker actualizado a `cm-sales-v28` con los iconos maskable en precache; la API sigue fuera de caché. Sin nuevas dependencias y sin cambios a las reglas de venta offline-first.
+
 ### Catálogo local sincronizado con producción
 - `productos.json` actualizado desde `GET http://192.168.1.134:3002/api/catalog`, snapshot `2026-12-13T18:27:15Z`: 10 productos y 86 variantes, frente a 5 productos y 57 variantes anteriores; 38 precios corregidos y 29 variantes añadidas, sin eliminaciones.
 - Incluye Chalecos, Corbata, Corbatín, Traje Policia y Traje Soldado, además de Faldas talla 17 y Pantalones talla 16. Nombres y tallas conservados exactamente como en el servidor; `Corbata` presenta Infantil y Juvenil como variantes de una entrada.

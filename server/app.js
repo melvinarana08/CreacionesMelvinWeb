@@ -61,6 +61,8 @@ const STATIC_FILES = new Map([
   ['/manifest.webmanifest', { file: 'manifest.webmanifest', type: 'application/manifest+json', noCache: true }],
   ['/icons/icon-192.png', { file: 'icons/icon-192.png', type: 'image/png' }],
   ['/icons/icon-512.png', { file: 'icons/icon-512.png', type: 'image/png' }],
+  ['/icons/icon-maskable-192.png', { file: 'icons/icon-maskable-192.png', type: 'image/png' }],
+  ['/icons/icon-maskable-512.png', { file: 'icons/icon-maskable-512.png', type: 'image/png' }],
 ]);
 
 const CSP = [

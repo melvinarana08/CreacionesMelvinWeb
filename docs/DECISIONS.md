@@ -2,6 +2,14 @@
 
 Registro de las decisiones relevantes y su justificación, para revisión independiente.
 
+## 24. PWA instalable y estación de venta para tablet (2026-12-13)
+
+- **Instalabilidad:** el manifiesto usa `id: "/"`, `display: "standalone"`, orientación libre e iconos `any` y `maskable` de 192×192/512×512. Los iconos maskable reservan el 20% periférico para la máscara adaptativa de Android. El service worker sigue precargando el shell (incluidos los iconos) y deja la API siempre fuera de caché. `beforeinstallprompt` ofrece instalación nativa en Chrome/Edge; `appinstalled` y `display-mode: standalone` ocultan el botón. Safari iOS recibe instrucciones manuales porque no expone `beforeinstallprompt`.
+- **Tablet 10.1":** navegación lateral permanente desde 900px CSS, elegida tras medir viewport horizontal emulado de 945px; por debajo se mantiene el cajón táctil. La estación POS conserva dos columnas desde 768px, con ancho descontado del riel y sin scroll horizontal. Controles del flujo principal ≥48px (botones principales 52–56px), total del carrito 1.45rem.
+- **Por qué:** el umbral previo 1100px dejaba tablets horizontales con navegación tras hamburguesa o contenía el contenido en un ancho estrecho; una tablet de 10.1" puede reportar menos de 960px CSS por la densidad/escala del navegador. El POS debe mantener el producto, cantidad, talla y cobro visibles y fáciles de tocar.
+- **Límites:** instalación requiere HTTPS (o `localhost`); HTTP LAN no ofrece la instalación PWA moderna. No cambia el flujo ni la persistencia de ventas, no agrega dependencias y no modifica el backend de negocio. Verificación local por navegador no equivale a instalación probada en un dispositivo físico ni a despliegue.
+- **Reversión:** restaurar el manifiesto, iconos, rutas del servidor, código de instalación, estilos y versión `cm-sales-v28`; no se altera el esquema ni los registros de venta.
+
 ## 23. Historial de ventas de lectura y acceso por dos orígenes
 
 El menú de Ventas consulta un resumen paginado por folio con el acceso de vendedor y
