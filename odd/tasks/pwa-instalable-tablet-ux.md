@@ -90,7 +90,7 @@ mismo guardado offline-first.
   - Check: `npm test` y `npm run check` pasan; no queda `v27` activo en los assets públicos (solo referencias negativas en tests que impiden regresión).
 - [x] **T6 — Cierre documental y entrega autorizada**
   - DECISIONS #24, CHANGELOG y README actualizados; este documento registra mediciones, commit/PR y despliegue.
-  - Check: `git diff --check` limpio. Espejo Engram pendiente porque las herramientas `mem_*` no están disponibles en esta sesión; el cierre de entrega lo deja registrado como pendiente, sin bloquear commit/PR/despliegue autorizados.
+  - Check: `git diff --check` limpio, PR #7 mergeado y release v28 healthy (ver Log L5). Espejo Engram pendiente porque las herramientas `mem_*` no están disponibles en esta sesión; ese espejo queda como único pendiente administrativo y no bloqueó commit/PR/despliegue autorizados.
 
 ## Log
 - L1 (2026-12-13): pedido original del usuario (ver «Intención del usuario» arriba).
@@ -112,3 +112,13 @@ mismo guardado offline-first.
   confirman release nuevo en `gym-node-02`, backup SQLite verificado, volumen persistente
   y rollback explícito. El espejo Engram permanece pendiente por indisponibilidad de
   herramientas `mem_*` en esta sesión y no bloquea la entrega autorizada.
+- L5 (2026-12-13): entrega completada. Commit `59cef6e`, PR #7 mergeado como `a46f206`
+  con CI verde; rama remota eliminada por GitHub. Despliegue v28 en
+  `gym-node-02:/home/operator1/creaciones-melvin-releases/creaciones-melvin-v28-a46f206`:
+  backup previo verificado `sales-2026-12-13T19-36-32-252Z.db` (152 ventas), contenedor
+  healthy, LAN sirve `cm-sales-v28`, manifiesto e iconos maskable HTTP 200, SQLite
+  `quick_check=ok` con 152 ventas / 38 clientes / 4 encargos y el mismo volumen. El
+  subdominio HTTPS redirige a Cloudflare Access (`302`) sin credenciales. Rollback:
+  reactivar `creaciones-melvin-v27-2d14ddb` con el mismo Compose y volumen. Quedan sin
+  seguimiento local los cuatro manuales `docs/despliegue-v*.md`, deliberadamente fuera
+  de este commit.
