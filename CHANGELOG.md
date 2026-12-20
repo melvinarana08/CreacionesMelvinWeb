@@ -9,7 +9,8 @@ Todas las fechas en hora local del autor. Formato inspirado en [Keep a Changelog
 - Cabecera y chrome neutros con hairline en lugar de relleno teal; radios por tamaño (controles 10px, etiquetas 6px, tarjetas 14px, sin píldoras globales), tipografía 400–600 con cifras tabulares, espaciado en grilla de 4px, sombras neutras suaves y sin glows; tarjetas anidadas de Encargos/Catálogo aplanadas y firma de "etiqueta de talle" en chips, recibo punteado y total protagonista.
 - Emoji decorativo reemplazado por sprite SVG inline (line icons 18px, `currentColor`, sin CDN ni fuentes externas) en navegación, consultar precios, guardar encargo, impresión y encargos; se conservan los glifos fijados por contrato (`＋`, `↻`, `✓`, `☰`, `✕`) y el emoji del botón de tema. `theme-color` y manifiesto actualizados a `#f4f1ea`.
 - Skill project-local `unslop-design` instalada en `.hermes/skills/unslop-design/` (método de `unslop` + guardrails de `unslop-anything`, con créditos CC BY 4.0 / MIT) y registrada en `.atl/skill-registry.md`.
-- Sin cambios de flujo, IDs, textos, backend, versiones `?v=28` / `cm-sales-v28`, Service Worker ni dependencias; `npm test` 223/223, `npm run check` y `git diff --check` verdes; render verificado en móvil/tablet Claro-Noche-E-ink sin errores de consola ni overflow horizontal.
+- Sin cambios de flujo, IDs, textos, backend, Service Worker ni dependencias; `npm test` 223/223, `npm run check` y `git diff --check` verdes; render verificado en móvil/tablet Claro-Noche-E-ink sin errores de consola ni overflow horizontal.
+- Caché de la PWA actualizada a `cm-sales-v29` (`/app.js?v=29`, `/domain.js?v=29`, `swVersion = 'v29'` y footer `cache v29`) para propagar el rediseño a los dispositivos instalados.
 
 ### PWA instalable y venta optimizada para tablet
 - Manifiesto PWA con `id`, orientación libre e iconos adaptativos `maskable` 192×192/512×512, además de los iconos estándar existentes.

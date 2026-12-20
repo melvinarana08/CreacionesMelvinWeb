@@ -3,7 +3,7 @@
 // limpiar carrito → sincronizar con el servidor (idempotente por UUID).
 'use strict';
 
-import * as D from './domain.js?v=28';
+import * as D from './domain.js?v=29';
 import { isCorbata } from './corbata.js';
 import * as S from './storage.js';
 import * as Api from './api.js';
@@ -2556,7 +2556,7 @@ async function renderAppVersion() {
     const res = await Api.fetchHealth();
     if (res.ok) serverVersion = res.data.version || '';
   } catch { /* sin conexión */ }
-  const swVersion = 'v28';
+  const swVersion = 'v29';
   const parts = [];
   if (serverVersion) parts.push(`v${serverVersion}`);
   parts.push(`cache ${swVersion}`);

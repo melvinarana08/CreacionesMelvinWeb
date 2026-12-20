@@ -261,23 +261,23 @@ test('barra móvil y layout tablet usan columnas seguras sin solaparse en paisaj
   assert.match(css, /\.qty-btn\s*\{[\s\S]*min-width:\s*48px/);
 });
 
-test('service worker y app están alineados en caché v28 y precargan el shell cambiado', () => {
+test('service worker y app están alineados en caché v29 y precargan el shell cambiado', () => {
   const sw = readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
-  assert.match(sw, /cm-sales-v28/);
-  assert.doesNotMatch(sw, /cm-sales-v27/);
+  assert.match(sw, /cm-sales-v29/);
+  assert.doesNotMatch(sw, /cm-sales-v28/);
   assert.match(sw, /keys\.filter\(\(k\) => k !== CACHE\).*caches\.delete\(k\)/);
-  for (const asset of ['/', '/index.html', '/styles.css', '/app.js?v=28', '/domain.js?v=28']) {
+  for (const asset of ['/', '/index.html', '/styles.css', '/app.js?v=29', '/domain.js?v=29']) {
     assert.ok(sw.includes(`'${asset}'`), `falta ${asset} en la precarga`);
   }
-  assert.ok(html.includes('src="/app.js?v=28"'));
-  assert.ok(app.includes("from './domain.js?v=28'"));
+  assert.ok(html.includes('src="/app.js?v=29"'));
+  assert.ok(app.includes("from './domain.js?v=29'"));
   assert.match(sw, /new Request\(url, \{ cache: 'reload' \}\)/);
   assert.match(sw, /'\/ui-interactions\.js'/);
   assert.match(sw, /'\/receipt-image\.js'/);
   assert.match(sw, /'\/corbata\.js'/);
-  assert.match(app, /swVersion = 'v28'/);
-  assert.doesNotMatch(app, /swVersion = 'v27'/);
+  assert.match(app, /swVersion = 'v29'/);
+  assert.doesNotMatch(app, /swVersion = 'v28'/);
   assert.match(app, /from '\.\/ui-interactions\.js'/);
   assert.match(app, /from '\.\/receipt-image\.js'/);
 });
