@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Creaciones Melvin — Ventas</title>
   <meta name="description" content="Calculadora de ventas de Creaciones Melvin. Funciona sin conexión.">
-  <meta name="theme-color" content="#0f766e">
+  <meta name="theme-color" content="#f4f1ea">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/styles.css" fetchpriority="high">
-  <link rel="modulepreload" href="/domain.js?v=28" fetchpriority="low">
+  <link rel="modulepreload" href="/domain.js?v=29" fetchpriority="low">
   <link rel="modulepreload" href="/corbata.js" fetchpriority="low">
   <link rel="modulepreload" href="/storage.js" fetchpriority="low">
   <link rel="modulepreload" href="/api.js" fetchpriority="low">
@@ -18,6 +18,23 @@
   <link rel="modulepreload" href="/receipt-image.js" fetchpriority="low">
 </head>
 <body>
+  <!-- Sprite de iconos de línea 24×24 (stroke currentColor 1.5, sin relleno). -->
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" hidden>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-cart" viewBox="0 0 24 24"><path d="M3 4h2l2.4 12.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 8H6"/><circle cx="9.5" cy="20" r="1.25"/><circle cx="16.5" cy="20" r="1.25"/></symbol>
+    <symbol id="i-package" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5"/><path d="M12 12v9"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3.5"/><path d="M3 20v-1a6 6 0 0 1 12 0v1"/><path d="M16 3.6a3.5 3.5 0 0 1 0 6.8"/><path d="M17.5 14.4A6 6 0 0 1 21 19v1"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.4-4.4"/></symbol>
+    <symbol id="i-printer" viewBox="0 0 24 24"><path d="M7 8V3h10v5"/><rect x="3" y="8" width="18" height="9" rx="2"/><path d="M7 14h10v7H7z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/><path d="M14.5 5.5l3 3"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16"/><path d="M10.5 5.9A10 10 0 0 1 12 5.8c6 0 9.5 6.2 9.5 6.2a17.9 17.9 0 0 1-3.2 3.9"/><path d="M6.6 6.9A16.7 16.7 0 0 0 2.5 12S6 18.2 12 18.2c1.6 0 3-.4 4.3-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M5 3h14v18l-2.3-1.5L14.4 21l-2.4-1.5L9.6 21l-2.3-1.5L5 21V3z"/><path d="M9 8h6M9 12h6"/></symbol>
+  </svg>
+
   <header class="app-header">
     <div class="header-main">
       <button type="button" id="navToggleBtn" class="btn btn-small nav-toggle" aria-controls="sideNav" aria-expanded="false" aria-label="Abrir menú"><span aria-hidden="true">☰</span> <span class="header-control-label">Menú</span></button>
@@ -42,10 +59,10 @@
   <button type="button" id="navBackdrop" class="nav-backdrop" aria-label="Cerrar menú" hidden></button>
   <nav id="sideNav" class="side-nav" aria-label="Navegación principal" hidden>
     <button type="button" id="navCloseBtn" class="btn btn-small nav-close">Cerrar menú</button>
-    <button type="button" id="navSalesBtn" class="btn nav-btn active" aria-current="page">🛒 Ventas</button>
+    <button type="button" id="navSalesBtn" class="btn nav-btn active" aria-current="page"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cart"></use></svg> Ventas</button>
     <button type="button" id="navHistoryBtn" class="btn nav-btn">Historial de ventas</button>
-    <button type="button" id="navEncargosBtn" class="btn nav-btn">📦 Encargos <span id="encargosBadge" class="badge" hidden>0</span></button>
-    <button type="button" id="navCustomersBtn" class="btn nav-btn">👥 Clientes</button>
+    <button type="button" id="navEncargosBtn" class="btn nav-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-package"></use></svg> Encargos <span id="encargosBadge" class="badge" hidden>0</span></button>
+    <button type="button" id="navCustomersBtn" class="btn nav-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-users"></use></svg> Clientes</button>
     <button type="button" id="adminLink" class="btn nav-btn">Administración</button>
   </nav>
 
@@ -54,7 +71,7 @@
     <section id="catalogSection" aria-label="Catálogo">
       <div class="section-title">
         <h2>Productos</h2>
-        <button type="button" id="pricesBtn" class="btn btn-price-lookup" aria-label="Consultar precios del catálogo">🔎 Consultar precios</button>
+        <button type="button" id="pricesBtn" class="btn btn-price-lookup" aria-label="Consultar precios del catálogo"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg> Consultar precios</button>
       </div>
       <div id="categoryList" class="category-list" role="group" aria-label="Categorías"></div>
       <div id="sizePicker" class="size-picker" hidden>
@@ -125,7 +142,7 @@
         <p id="cartError" class="error-text" role="alert" hidden></p>
         <div class="cart-buttons-group">
           <button type="button" id="finishBtn" class="btn btn-primary btn-big"><span aria-hidden="true">✓</span> <span id="finishBtnLabel">Finalizar venta</span></button>
-          <button type="button" id="saveAsEncargoBtn" class="btn btn-encargo btn-big">📦 Guardar como Encargo</button>
+          <button type="button" id="saveAsEncargoBtn" class="btn btn-encargo btn-big"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-package"></use></svg> Guardar como Encargo</button>
         </div>
       </div>
     </section>
@@ -172,19 +189,19 @@
   <main id="encargosView" class="card encargos-view" aria-label="Gestión de Encargos" hidden>
     <div class="encargos-header">
       <div class="encargos-title-box">
-        <h2>📦 Encargos (Pedidos a Futuro)</h2>
+        <h2>Encargos (Pedidos a Futuro)</h2>
         <p class="muted">Gestión de pedidos semanales y resumen consolidado para confección en taller.</p>
       </div>
       <div class="encargos-actions">
-        <button type="button" id="newEncargoBtn" class="btn btn-primary">➕ Nuevo Encargo</button>
-        <button type="button" id="printEncargosSummaryBtn" class="btn">🖨️ Imprimir Ticket Taller</button>
+        <button type="button" id="newEncargoBtn" class="btn btn-primary"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg> Nuevo Encargo</button>
+        <button type="button" id="printEncargosSummaryBtn" class="btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-printer"></use></svg> Imprimir Ticket Taller</button>
       </div>
     </div>
 
     <nav class="encargos-tabs" role="tablist" aria-label="Pestañas de encargos">
-      <button type="button" id="tabSummaryBtn" class="tab active" data-subtab="summary">🧵 Resumen de Taller (Totales)</button>
-      <button type="button" id="tabClientsBtn" class="tab" data-subtab="clients">📋 Pedidos por Cliente (<span id="encargosCountText">0</span>)</button>
-      <button type="button" id="tabDeliveredBtn" class="tab" data-subtab="delivered">✅ Historial Entregados</button>
+      <button type="button" id="tabSummaryBtn" class="tab active" data-subtab="summary">Resumen de Taller (Totales)</button>
+      <button type="button" id="tabClientsBtn" class="tab" data-subtab="clients">Pedidos por Cliente (<span id="encargosCountText">0</span>)</button>
+      <button type="button" id="tabDeliveredBtn" class="tab" data-subtab="delivered">Historial Entregados</button>
     </nav>
 
     <!-- Resumen Consolidado de Confección -->
@@ -211,7 +228,7 @@
     <p id="printStatus" class="status-text" role="status" hidden></p>
     <p id="shareStatus" class="status-text" role="status" aria-live="polite" hidden></p>
     <div class="receipt-actions">
-      <button type="button" id="printReceiptBtn" class="btn">🖨️ Imprimir ticket</button>
+      <button type="button" id="printReceiptBtn" class="btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-printer"></use></svg> Imprimir ticket</button>
       <button type="button" id="shareReceiptBtn" class="btn">Compartir ticket</button>
       <button type="button" id="newSaleBtn" class="btn btn-primary">Nueva venta</button>
     </div>
@@ -226,7 +243,7 @@
         <label for="adminPasswordInput">Contraseña</label>
         <div class="input-with-action">
           <input id="adminPasswordInput" name="admin-password" type="password" autocomplete="current-password">
-          <button type="button" id="togglePasswordBtn" class="btn-icon" aria-label="Mostrar u ocultar contraseña">👁️</button>
+          <button type="button" id="togglePasswordBtn" class="btn-icon" aria-label="Mostrar u ocultar contraseña"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-eye"></use></svg></button>
         </div>
       </div>
       <p id="adminLoginError" class="error-text" role="alert" hidden></p>
@@ -347,7 +364,7 @@
       <p id="saleDetailStatus" class="status-text" role="status" hidden></p>
       <div class="dialog-actions">
         <button type="button" id="saleDetailEditBtn" class="btn" hidden>Editar venta</button>
-        <button type="button" id="saleDetailReprintBtn" class="btn btn-primary">🖨️ Reimprimir</button>
+        <button type="button" id="saleDetailReprintBtn" class="btn btn-primary"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-printer"></use></svg> Reimprimir</button>
         <button type="button" id="saleDetailShareBtn" class="btn">Compartir</button>
         <button type="button" id="saleDetailCloseBtn" class="btn">Cerrar</button>
       </div>
@@ -368,9 +385,9 @@
   </dialog>
 
   <footer class="app-footer">
-    <span id="appVersion" class="app-version" aria-live="polite">cache v28</span>
+    <span id="appVersion" class="app-version" aria-live="polite">cache v29</span>
   </footer>
 
-  <script type="module" src="/app.js?v=28"></script>
+  <script type="module" src="/app.js?v=29"></script>
 </body>
 </html>
