@@ -538,10 +538,10 @@ test('un botón de tema recorre los tres modos, informa el activo y conserva per
   store.setItem('cm_eink_mode', 'true');
   applyTheme(themeStorage.loadTheme());
   for (const [current, next, color, eink] of [
-    ['E-ink', 'Claro', '#0f766e', false],
-    ['Claro', 'Noche', '#0f172a', false],
+    ['E-ink', 'Claro', '#f4f1ea', false],
+    ['Claro', 'Noche', '#161513', false],
     ['Noche', 'E-ink', '#ffffff', true],
-    ['E-ink', 'Claro', '#0f766e', false],
+    ['E-ink', 'Claro', '#f4f1ea', false],
   ]) {
     assert.equal(button.textContent, { Claro: '☀️', Noche: '🌙', 'E-ink': '📄' }[current]);
     assert.equal(button['aria-label'], `Tema actual: ${current}. Cambiar a ${next}`);

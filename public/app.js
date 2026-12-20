@@ -63,6 +63,18 @@ function el(tag, className, text) {
   return node;
 }
 
+// Icono decorativo del sprite SVG inline de index.html (nunca reemplaza el texto accesible).
+function iconEl(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
 function updateMobileCartBar() {
   const bar = $('mobileCartBar');
   bar.hidden = $('saleView').hidden;
@@ -371,7 +383,7 @@ async function syncAll({ announce = false } = {}) {
           renderReceipt();
         }
       },
-      onConflict: (rec) => alert(`⚠️ La venta ${rec.id.slice(0, 8)} no se pudo enviar: el precio cambió. Revísala en la administración (pendiente de resolver).`),
+      onConflict: (rec) => alert(`La venta ${rec.id.slice(0, 8)} no se pudo enviar: el precio cambió. Revísala en la administración (pendiente de resolver).`),
     });
     const current = await S.listPendingSales();
     state.pendingCount = current.filter((rec) => rec.status === 'pending').length;
@@ -705,7 +717,7 @@ async function printCurrentReceipt(event) {
   });
   if (result.canceled) return;
   if (result.ok) {
-    showPrintStatus('✅ Ticket impreso correctamente.', 'success');
+    showPrintStatus('Ticket impreso correctamente.', 'success');
   } else {
     showPrintStatus(`No se pudo imprimir. Revisa la impresora e intenta de nuevo. Detalle: ${result.reason}`, 'failure');
   }
@@ -1210,7 +1222,7 @@ async function reprintFromDetail(event) {
   });
   if (result.canceled) return;
   if (result.ok) {
-    showSaleDetailStatus('✅ Ticket reimpreso correctamente.', 'success');
+    showSaleDetailStatus('Ticket reimpreso correctamente.', 'success');
   } else {
     showSaleDetailStatus(`No se pudo imprimir. Revisa la impresora e intenta de nuevo. Detalle: ${result.reason}`, 'failure');
   }
@@ -1252,7 +1264,8 @@ function renderCatalogEditor() {
     const title = el('h4', 'price-card-title', product.name);
     const actions = el('div', 'price-card-actions');
 
-    const renameBtn = el('button', 'btn btn-small btn-rename-product', '✏️ Renombrar');
+    const renameBtn = el('button', 'btn btn-small btn-rename-product', 'Renombrar');
+    renameBtn.prepend(iconEl('edit'));
     renameBtn.type = 'button';
     renameBtn.setAttribute('aria-label', `Renombrar producto ${product.name}`);
     renameBtn.addEventListener('click', () => {
@@ -1260,7 +1273,7 @@ function renderCatalogEditor() {
       if (newName === null) return;
       const res = D.renameProductInEditor(priceEditor, product.name, newName);
       if (!res.ok) {
-        alert(`⚠️ ${res.reason}`);
+        alert(`${res.reason}`);
         return;
       }
       priceEditor = res.editor;
@@ -1268,14 +1281,15 @@ function renderCatalogEditor() {
       showCatalogStatus('Hay cambios sin guardar.', 'saving');
     });
 
-    const delProdBtn = el('button', 'btn btn-small btn-danger-soft btn-delete-product', '🗑️ Borrar');
+    const delProdBtn = el('button', 'btn btn-small btn-danger-soft btn-delete-product', 'Borrar');
+    delProdBtn.prepend(iconEl('trash'));
     delProdBtn.type = 'button';
     delProdBtn.setAttribute('aria-label', `Eliminar producto ${product.name}`);
     delProdBtn.addEventListener('click', () => {
       if (!window.confirm(`¿Eliminar el producto "${product.name}" y todas sus tallas del catálogo?`)) return;
       const res = D.deleteProductFromEditor(priceEditor, product.name);
       if (!res.ok) {
-        alert(`⚠️ ${res.reason}`);
+        alert(`${res.reason}`);
         return;
       }
       priceEditor = res.editor;
@@ -1313,7 +1327,7 @@ function renderCatalogEditor() {
       delSizeBtn.addEventListener('click', () => {
         const res = D.deleteSizeFromProduct(priceEditor, product.name, size.size);
         if (!res.ok) {
-          alert(`⚠️ ${res.reason}`);
+          alert(`${res.reason}`);
           return;
         }
         priceEditor = res.editor;
@@ -1337,7 +1351,7 @@ function renderCatalogEditor() {
       if (raw === null) return;
       const res = D.addSizeToProduct(priceEditor, product.name, raw);
       if (!res.ok) {
-        alert(`⚠️ ${res.reason}`);
+        alert(`${res.reason}`);
         return;
       }
       priceEditor = res.editor;
@@ -1443,7 +1457,7 @@ async function saveCatalog() {
     S.saveCatalog(state.catalog);
     renderCatalogEditor();
     renderCatalog();
-    showCatalogStatus('✅ Catálogo actualizado correctamente. Los nuevos precios y productos ya están disponibles en ventas.', 'success');
+    showCatalogStatus('Catálogo actualizado correctamente. Los nuevos precios y productos ya están disponibles en ventas.', 'success');
   } else {
     if (res.status === 401) {
       requireAdminLogin('La sesión terminó antes de guardar. Tus cambios no se enviaron; inicia sesión y vuelve a introducirlos.');
@@ -1556,7 +1570,7 @@ async function saveCurrentCartAsEncargo() {
   renderCart();
 
   const folioText = res.data?.encargo?.folio ? `Folio E-${res.data.encargo.folio}` : 'guardado';
-  alert(`📦 Encargo guardado con éxito (${folioText}) para ${clientName}.`);
+  alert(`Encargo guardado con éxito (${folioText}) para ${clientName}.`);
   showEncargosView();
   switchEncargosSubtab('clients');
 }
@@ -1622,7 +1636,7 @@ function renderEncargosSummary(encargos) {
     const card = el('div', 'encargo-card workshop-card');
     const head = el('div', 'admin-item-head');
     head.append(
-      el('strong', null, `🧵 ${prod.name}`),
+      el('strong', null, `${prod.name}`),
       el('span', 'badge badge-primary', `${prod.subtotalQty} prenda${prod.subtotalQty === 1 ? '' : 's'}`)
     );
     card.append(head);
@@ -1652,7 +1666,7 @@ function renderEncargosClients(encargos) {
     const card = el('div', 'encargo-card');
     const head = el('div', 'admin-item-head');
     head.append(
-      el('strong', null, `👤 ${enc.clientName}`),
+      el('strong', null, `${enc.clientName}`),
       el('span', 'badge', `Folio E-${enc.folio}`)
     );
     card.append(head);
@@ -1680,10 +1694,12 @@ function renderEncargosClients(encargos) {
     card.append(totalRow);
 
     const actions = el('div', 'encargo-actions');
-    const convertBtn = el('button', 'btn btn-primary btn-small', '🛒 Convertir a Venta');
+    const convertBtn = el('button', 'btn btn-primary btn-small', 'Convertir a Venta');
+    convertBtn.prepend(iconEl('cart'));
     convertBtn.addEventListener('click', () => convertEncargoToSale(enc));
 
-    const printBtn = el('button', 'btn btn-small', '🖨️ Ticket');
+    const printBtn = el('button', 'btn btn-small', 'Ticket');
+    printBtn.prepend(iconEl('printer'));
     printBtn.addEventListener('click', () => printSingleEncargoTicket(enc, printBtn));
 
     const cancelBtn = el('button', 'btn btn-small btn-danger-soft', '✕ Cancelar');
@@ -1728,7 +1744,7 @@ async function printSingleEncargoTicket(encargo, button = null) {
   });
   if (res.canceled) return;
   if (res.ok) {
-    alert('✅ Ticket de encargo impreso correctamente.');
+    alert('Ticket de encargo impreso correctamente.');
   } else {
     alert(`No se pudo imprimir. Revisa la impresora e intenta de nuevo. Detalle: ${res.reason}`);
   }
@@ -1760,7 +1776,7 @@ function renderEncargosDelivered(deliveredEncargos) {
     const card = el('div', 'encargo-card delivered');
     const head = el('div', 'admin-item-head');
     head.append(
-      el('strong', null, `👤 ${enc.clientName}`),
+      el('strong', null, `${enc.clientName}`),
       el('span', 'badge badge-success', 'Entregado')
     );
     card.append(head);
@@ -1799,7 +1815,7 @@ async function printEncargosSummaryTicketAction(event) {
   });
   if (res.canceled) return;
   if (res.ok) {
-    alert('✅ Ticket de taller impreso correctamente.');
+    alert('Ticket de taller impreso correctamente.');
   } else {
     alert(`No se pudo imprimir. Revisa la impresora e intenta de nuevo. Detalle: ${res.reason}`);
   }
@@ -2124,7 +2140,7 @@ async function loadCatalog() {
   renderStatus();
 }
 
-const THEME_COLORS = Object.freeze({ light: '#0f766e', dark: '#0f172a', eink: '#ffffff' });
+const THEME_COLORS = Object.freeze({ light: '#f4f1ea', dark: '#161513', eink: '#ffffff' });
 const THEME_ORDER = ['light', 'dark', 'eink'];
 const THEME_LABELS = Object.freeze({ light: 'Claro', dark: 'Noche', eink: 'E-ink' });
 const THEME_SYMBOLS = Object.freeze({ light: '☀️', dark: '🌙', eink: '📄' });
@@ -2366,7 +2382,7 @@ async function init() {
     if (!input || !btn) return;
     const isPassword = input.type === 'password';
     input.type = isPassword ? 'text' : 'password';
-    btn.textContent = isPassword ? '🙈' : '👁️';
+    btn.querySelector('use')?.setAttribute('href', isPassword ? '#i-eye-off' : '#i-eye');
   });
   $('themeButton').addEventListener('click', cycleTheme);
   $('syncBtn').addEventListener('click', () => syncAll({ announce: true }));
