@@ -112,9 +112,10 @@ Aplicación web móvil (PWA offline-first) para registrar ventas de ropa por tal
 UUID idempotente, folio central secuencial, timestamps cliente y servidor, subtotal,
 descuento, total, cliente opcional, `deviceId`, estado (`active`/`voided`), y en anulaciones
 motivo y fecha. Las correcciones de ventas activas conservan revisiones y snapshots
-anteriores/posteriores en el historial administrativo (esquema SQLite v3; los clientes
-usan el esquema v4 aditivo con teléfono, correo, dirección, notas y `updated_at`, y todas
-las mutaciones de cliente quedan en `audit_log` sin valores de perfil).
+anteriores/posteriores en el historial administrativo (esquema SQLite v4, aditivo sobre
+v3: las ventas conservan correcciones y snapshots, y los clientes agregan teléfono,
+correo, dirección, notas y `updated_at`; todas las mutaciones de cliente quedan en
+`audit_log` sin valores de perfil).
 
 ---
 
