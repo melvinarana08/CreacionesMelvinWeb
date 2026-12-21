@@ -61,7 +61,9 @@ test('bandeja offline: 5xx conserva la entrada; borrar/editar un pendiente no lo
   assert.match(app, /const outcome = pendingClientSyncOutcome\(res\)/);
   assert.match(app, /outcome === 'synced' \|\| outcome === 'discard'/);
   // La edición de un cliente aún no sincronizado actualiza la bandeja en vez de llamar a PUT.
-  assert.match(app, /if \(S\.hasPendingClient\(oldName\)\) \{[\s\S]{0,500}S\.removePendingClient\(oldName\);\s*S\.queuePendingClient\(\{ name: newName/);
+  assert.match(app, /if \(S\.hasPendingClient\(oldName\)\) \{[\s\S]{0,1200}S\.removePendingClient\(oldName\);\s*S\.queuePendingClient\(\{ name: newName/);
+  assert.match(app, /if \(hasClientNameCollision\(collisionNames, oldName, newName\)\)/);
+  assert.match(app, /Si es un duplicado, borrá ese cliente en vez de renombrar/);
   assert.match(app, /Cambios guardados; se sincronizarán con el servidor automáticamente\./);
   // El borrado (éxito 200 y 404) limpia la bandeja para no recrear el cliente después.
   const deleteAt = app.indexOf('async function deleteCustomer(');

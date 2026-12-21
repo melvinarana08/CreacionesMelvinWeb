@@ -254,6 +254,19 @@ export async function performShare({ payload, file = null, filename = file?.name
 export const CLIENT_PROFILE_FIELDS = Object.freeze(['phone', 'email', 'address', 'notes']);
 export const CLIENT_PROFILE_MAX_LENGTHS = Object.freeze({ phone: 40, email: 120, address: 200, notes: 500 });
 
+/** ¿Otro nombre del directorio (o de la bandeja) ocuparía ya el destino del renombre? */
+export function hasClientNameCollision(names, oldName, newName) {
+  if (!Array.isArray(names) || typeof newName !== 'string') return false;
+  const key = newName.trim().toLocaleLowerCase('es');
+  if (!key) return false;
+  const skip = typeof oldName === 'string' ? oldName.trim().toLocaleLowerCase('es') : '';
+  return names.some((name) => {
+    if (typeof name !== 'string') return false;
+    const current = name.trim().toLocaleLowerCase('es');
+    return current === key && current !== skip;
+  });
+}
+
 /**
  * Clasifica la respuesta de POST /api/clients para una entrada de la bandeja
  * offline: 2xx sincroniza, 4xx definitivo descarta, red o 5xx conserva para

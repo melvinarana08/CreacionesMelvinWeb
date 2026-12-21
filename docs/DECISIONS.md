@@ -286,7 +286,9 @@ conserva su configuración. IndexedDB y la sesión del navegador son independien
   registra en `audit_log` sin valores de perfil. Los snapshots de venta (precio/talla
   cobrados y correcciones) siguen siendo inmutables; renombrar o borrar un cliente no
   reescribe ventas ni encargos. Editar o borrar un cliente que aún está solo en la
-  bandeja actualiza o limpia esa entrada para no resucitarlo en el siguiente reintento.
+  bandeja actualiza o limpia esa entrada para no resucitarlo en el siguiente reintento;
+  un renombre pendiente hacia un nombre ya existente se rechaza con el mismo mensaje de
+  duplicado que el servidor (409) sin tocar la bandeja.
 - **Riesgo residual:** `GET /api/clients/profiles` mantiene el mismo nivel público que
   `/api/clients` (decisión 21) y expone teléfono, correo, dirección y notas sin sesión
   adicional; la red autorizada/Cloudflare Access y el `SELLER_TOKEN` de ventas siguen

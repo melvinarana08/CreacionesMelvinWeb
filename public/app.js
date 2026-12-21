@@ -16,6 +16,7 @@ import {
   syncResultMessage,
   filterCustomerSuggestions,
   formatClientProfileSummary,
+  hasClientNameCollision,
   normalizeClientProfile,
   pendingClientSyncOutcome,
   performShare,
@@ -2176,6 +2177,15 @@ async function commitCustomerEdit(rawInputs, saveBtn, cancelBtn) {
   // servidor: editar su perfil/nombre actualiza la entrada pendiente en vez de
   // llamar a PUT (que respondería 404 y podría resucitarlo después).
   if (S.hasPendingClient(oldName)) {
+    const collisionNames = [
+      ...state.clients,
+      ...state.clientProfiles.map((p) => p.name),
+      ...S.listPendingClients().map((p) => p.name),
+    ];
+    if (hasClientNameCollision(collisionNames, oldName, newName)) {
+      showCustomerStatus(`Ya hay un cliente guardado con el nombre "${newName}". Si es un duplicado, borrá ese cliente en vez de renombrar.`, 'failure');
+      return;
+    }
     const fullProfile = validated.profile;
     S.renameClient(oldName, newName);
     S.renameClientProfile(oldName, newName);

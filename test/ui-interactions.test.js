@@ -7,6 +7,7 @@ import {
   downloadFileWithObjectUrl,
   filterCustomerSuggestions,
   formatClientProfileSummary,
+  hasClientNameCollision,
   normalizeClientProfile,
   pendingClientSyncOutcome,
   performShare,
@@ -393,4 +394,13 @@ test('pendingClientSyncOutcome conserva la bandeja ante red/5xx y la vacía ante
   }
   assert.equal(pendingClientSyncOutcome({ ok: false, networkError: true, status: 0 }), 'retry');
   assert.equal(pendingClientSyncOutcome(null), 'retry');
+});
+
+test('hasClientNameCollision detecta renombres pendientes hacia otro cliente existente', () => {
+  assert.equal(hasClientNameCollision(['Ana', 'Beto'], 'Ana', 'beto'), true);
+  assert.equal(hasClientNameCollision(['Ana', 'Beto'], 'ana', 'Beto'), true);
+  assert.equal(hasClientNameCollision(['Ana', 'Beto'], 'Ana', 'ANA'), false, 'la misma persona con mayúsculas no colisiona');
+  assert.equal(hasClientNameCollision(['Ana', 'Beto'], 'Ana', 'Carla'), false);
+  assert.equal(hasClientNameCollision(['Ana', 'Beto'], 'Ana', ''), false);
+  assert.equal(hasClientNameCollision(null, 'Ana', 'Beto'), false);
 });
