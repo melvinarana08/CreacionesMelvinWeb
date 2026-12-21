@@ -421,17 +421,103 @@ export function listAudit(db, limit = 200) {
 
 // ---------- Clientes recordados ----------
 
-export function upsertClient(db, name) {
-  if (typeof name !== 'string') return null;
-  const clean = name.trim();
-  if (!clean || clean.length > MAX_CLIENT_NAME) return null;
-  const now = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO clients (name, created_at, last_used_at)
-    VALUES (?, ?, ?)
-    ON CONFLICT(name) DO UPDATE SET last_used_at = excluded.last_used_at
-  `).run(clean, now, now);
+// Límites de los campos de perfil de cliente (nombre ya limitado por MAX_CLIENT_NAME).
+const CLIENT_PROFILE_LIMITS = { phone: 40, email: 120, address: 200, notes: 500 };
+
+/**
+ * Normaliza un campo de perfil opcional. `undefined` = no proporcionado
+ * (se mantiene el valor almacenado); cadena = se recorta y valida;
+ * cualquier otro tipo o exceso de longitud → 400 invalid_client_profile.
+ */
+function normalizeProfileField(field, value) {
+  if (value === undefined) return undefined;
+  const max = CLIENT_PROFILE_LIMITS[field];
+  if (typeof value !== 'string') {
+    throw new HttpError(400, 'invalid_client_profile', `${field} debe ser una cadena de texto`);
+  }
+  const clean = value.trim();
+  if (clean.length > max) {
+    throw new HttpError(400, 'invalid_client_profile', `${field} supera el máximo de ${max} caracteres`);
+  }
   return clean;
+}
+
+/** Devuelve solo los campos de perfil presentes (y válidos) en el payload. */
+function normalizeClientProfileInput(input) {
+  const out = {};
+  for (const field of Object.keys(CLIENT_PROFILE_LIMITS)) {
+    const value = normalizeProfileField(field, input[field]);
+    if (value !== undefined) out[field] = value;
+  }
+  return out;
+}
+
+/**
+ * Crea o actualiza ("toca") un cliente del directorio.
+ * - `input` string: comportamiento legacy (solo nombre).
+ * - `input` objeto `{ name, phone?, email?, address?, notes? }`: guarda el
+ *   perfil en filas nuevas; en filas existentes siempre actualiza
+ *   `last_used_at` y aplica SOLO los campos no vacíos proporcionados
+ *   (nunca borra en silencio un perfil ya guardado).
+ * Devuelve `{ name, id, created, changedFields }` (o null si el nombre es
+ * inválido; las llamadas de venta/encargo dependen de ese contrato).
+ */
+function upsertClientCore(db, input) {
+  const isObject = input !== null && typeof input === 'object' && !Array.isArray(input);
+  const nameInput = isObject ? input.name : input;
+  if (typeof nameInput !== 'string') return null;
+  const clean = nameInput.trim();
+  if (!clean || clean.length > MAX_CLIENT_NAME) return null;
+  // El nombre inválido manda (contrato legacy); el perfil se valida después.
+  const profileProvided = isObject ? normalizeClientProfileInput(input) : null;
+  const now = new Date().toISOString();
+  const existing = db
+    .prepare('SELECT id, phone, email, address, notes FROM clients WHERE name = ? COLLATE NOCASE LIMIT 1')
+    .get(clean);
+  if (!existing) {
+    const profile = { phone: '', email: '', address: '', notes: '' };
+    if (profileProvided) {
+      for (const [field, value] of Object.entries(profileProvided)) {
+        if (value) profile[field] = value;
+      }
+    }
+    const result = db.prepare(
+      `INSERT INTO clients (name, created_at, last_used_at, phone, email, address, notes, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(clean, now, now, profile.phone, profile.email, profile.address, profile.notes, now);
+    return { name: clean, id: Number(result.lastInsertRowid), created: true, changedFields: [] };
+  }
+  // Fila existente: touch de last_used_at + solo campos no vacíos que cambien.
+  const changedFields = [];
+  const sets = ['last_used_at = ?'];
+  const params = [now];
+  if (profileProvided) {
+    for (const [field, value] of Object.entries(profileProvided)) {
+      if (value && value !== existing[field]) {
+        sets.push(`${field} = ?`);
+        params.push(value);
+        changedFields.push(field);
+      }
+    }
+  }
+  if (changedFields.length > 0) {
+    sets.push('updated_at = ?');
+    params.push(now);
+  }
+  params.push(existing.id);
+  db.prepare(`UPDATE clients SET ${sets.join(', ')} WHERE id = ?`).run(...params);
+  return { name: clean, id: existing.id, created: false, changedFields };
+}
+
+/** Firma legacy: devuelve el nombre canónico (recortado) o null si es inválido. */
+export function upsertClient(db, input) {
+  const result = upsertClientCore(db, input);
+  return result ? result.name : null;
+}
+
+/** Igual que upsertClient pero devuelve metadatos para auditoría de rutas. */
+export function upsertClientDetailed(db, input) {
+  return upsertClientCore(db, input);
 }
 
 export function listClients(db, limit = 50) {
@@ -439,6 +525,17 @@ export function listClients(db, limit = 50) {
     .prepare('SELECT name, last_used_at FROM clients ORDER BY last_used_at DESC LIMIT ?')
     .all(Math.min(Math.max(Number(limit) || 50, 1), 200))
     .map((r) => r.name);
+}
+
+/** Directorio con perfiles completos, más recientes primero. */
+export function listClientProfiles(db, limit = 500) {
+  return db
+    .prepare(`
+      SELECT id, name, phone, email, address, notes,
+             created_at AS createdAt, last_used_at AS lastUsedAt, updated_at AS updatedAt
+      FROM clients ORDER BY last_used_at DESC LIMIT ?
+    `)
+    .all(Math.min(Math.max(Number(limit) || 500, 1), 1000));
 }
 
 function validateClientName(name) {
@@ -449,45 +546,122 @@ function validateClientName(name) {
 }
 
 /**
+ * Actualiza un cliente del directorio: renombre opcional (`to`) + campos de
+ * perfil opcionales. `to` omitido significa "sin renombre"; los campos de
+ * perfil presentes (incluida la cadena vacía) se actualizan y pueden limpiar
+ * el valor; los omitidos se mantienen. Solo cambia `name`: created_at,
+ * last_used_at y updated_at (sin cambios de perfil) se conservan; el historial
+ * de ventas/encargos no se toca (client_name queda como fue registrado).
+ * Devuelve `{ name, id, from, to, renamed, changedFields }` para auditoría.
+ */
+export function updateClient(db, input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new HttpError(400, 'invalid_client_name', `Nombre de cliente inválido (máx ${MAX_CLIENT_NAME} caracteres y no vacío)`);
+  }
+  const fromName = validateClientName(input.from);
+  if (!fromName) {
+    throw new HttpError(400, 'invalid_client_name', `Nombre de cliente inválido (máx ${MAX_CLIENT_NAME} caracteres y no vacío)`);
+  }
+  let toName = null;
+  if (input.to !== undefined) {
+    toName = validateClientName(input.to);
+    if (!toName) {
+      throw new HttpError(400, 'invalid_client_name', `Nombre de cliente inválido (máx ${MAX_CLIENT_NAME} caracteres y no vacío)`);
+    }
+  }
+  const profileProvided = normalizeClientProfileInput(input);
+  const source = db
+    .prepare('SELECT id, name, phone, email, address, notes FROM clients WHERE name = ? COLLATE NOCASE LIMIT 1')
+    .get(fromName);
+  if (!source) {
+    throw new HttpError(404, 'client_not_found', 'Ese cliente no está en el directorio');
+  }
+  let finalName = source.name;
+  if (toName !== null) {
+    const caseOnly = toName.toLocaleLowerCase('es') === source.name.toLocaleLowerCase('es');
+    if (!caseOnly) {
+      const clash = db
+        .prepare('SELECT 1 FROM clients WHERE name = ? COLLATE NOCASE AND name <> ? COLLATE NOCASE LIMIT 1')
+        .get(toName, source.name);
+      if (clash) {
+        throw new HttpError(409, 'client_name_taken', `Ya existe un cliente guardado con el nombre "${toName}"`);
+      }
+    }
+    finalName = toName;
+  }
+  const renamed = finalName !== source.name;
+  const changedFields = [];
+  const sets = [];
+  const params = [];
+  if (renamed) {
+    sets.push('name = ?');
+    params.push(finalName);
+  }
+  for (const [field, value] of Object.entries(profileProvided)) {
+    if (value !== source[field]) {
+      sets.push(`${field} = ?`);
+      params.push(value);
+      changedFields.push(field);
+    }
+  }
+  if (changedFields.length > 0) {
+    sets.push('updated_at = ?');
+    params.push(new Date().toISOString());
+  }
+  if (sets.length > 0) {
+    params.push(source.id);
+    db.prepare(`UPDATE clients SET ${sets.join(', ')} WHERE id = ?`).run(...params);
+  }
+  return { name: finalName, id: source.id, from: source.name, to: finalName, renamed, changedFields };
+}
+
+/**
  * Renombra un cliente del directorio (edición de error de tipeo).
  * Solo cambia `name`: created_at y last_used_at se conservan; el historial de
  * ventas/encargos no se toca (client_name queda como fue registrado).
  */
 export function renameClient(db, from, to) {
-  const fromName = validateClientName(from);
-  const toName = validateClientName(to);
-  if (!fromName || !toName) {
-    throw new HttpError(400, 'invalid_client_name', `Nombre de cliente inválido (máx ${MAX_CLIENT_NAME} caracteres y no vacío)`);
-  }
-  const source = db.prepare('SELECT name FROM clients WHERE name = ? COLLATE NOCASE LIMIT 1').get(fromName);
-  if (!source) {
-    throw new HttpError(404, 'client_not_found', 'Ese cliente no está en el directorio');
-  }
-  const caseOnly = toName.toLocaleLowerCase('es') === fromName.toLocaleLowerCase('es');
-  if (!caseOnly) {
-    const clash = db
-      .prepare('SELECT 1 FROM clients WHERE name = ? COLLATE NOCASE AND name <> ? COLLATE NOCASE LIMIT 1')
-      .get(toName, source.name);
-    if (clash) {
-      throw new HttpError(409, 'client_name_taken', `Ya existe un cliente guardado con el nombre "${toName}"`);
-    }
-  }
-  db.prepare('UPDATE clients SET name = ? WHERE name = ? COLLATE NOCASE').run(toName, source.name);
-  return toName;
+  return updateClient(db, { from, to }).name;
 }
 
-/** Elimina un cliente del directorio por nombre (case-insensitive). No toca ventas ni encargos. */
-export function deleteClient(db, name) {
+/**
+ * Elimina un cliente del directorio por nombre (case-insensitive).
+ * No toca ventas ni encargos. Devuelve `{ id, name }` para auditoría.
+ */
+export function deleteClientDetailed(db, name) {
   const clean = validateClientName(name);
   if (!clean) {
     throw new HttpError(400, 'invalid_client_name', `Nombre de cliente inválido (máx ${MAX_CLIENT_NAME} caracteres y no vacío)`);
   }
-  const source = db.prepare('SELECT name FROM clients WHERE name = ? COLLATE NOCASE LIMIT 1').get(clean);
+  const source = db.prepare('SELECT id, name FROM clients WHERE name = ? COLLATE NOCASE LIMIT 1').get(clean);
   if (!source) {
     throw new HttpError(404, 'client_not_found', 'Ese cliente no está en el directorio');
   }
   db.prepare('DELETE FROM clients WHERE name = ? COLLATE NOCASE').run(source.name);
-  return source.name;
+  return { id: source.id, name: source.name };
+}
+
+/** Firma legacy: devuelve el nombre almacenado del cliente eliminado. */
+export function deleteClient(db, name) {
+  return deleteClientDetailed(db, name).name;
+}
+
+/**
+ * Historial de ventas de un cliente: ventas hidratadas cuyo client_name
+ * coincide sin importar mayúsculas/minúsculas, folio DESC. No muta nada y
+ * funciona aunque la fila del cliente ya no exista en el directorio.
+ */
+export function listClientSales(db, name, limit = 100) {
+  const clean = validateClientName(name);
+  if (!clean) {
+    throw new HttpError(400, 'invalid_client_name', `Nombre de cliente inválido (máx ${MAX_CLIENT_NAME} caracteres y no vacío)`);
+  }
+  const requested = Number(limit);
+  const clamped = Math.min(Math.max(Number.isFinite(requested) ? requested : 100, 1), 500);
+  return db
+    .prepare('SELECT * FROM sales WHERE client_name = ? COLLATE NOCASE ORDER BY folio DESC LIMIT ?')
+    .all(clean, clamped)
+    .map((row) => hydrate(db, row));
 }
 
 // ---------- Encargos (Pedidos a futuro) ----------

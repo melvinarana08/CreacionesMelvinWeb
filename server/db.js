@@ -1,7 +1,7 @@
 // db.js — apertura y esquema SQLite (node:sqlite, cero dependencias).
 import { DatabaseSync } from 'node:sqlite';
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -65,7 +65,12 @@ CREATE TABLE IF NOT EXISTS clients (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL UNIQUE COLLATE NOCASE,
   created_at TEXT NOT NULL,
-  last_used_at TEXT NOT NULL
+  last_used_at TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_clients_name ON clients(name);
 CREATE INDEX IF NOT EXISTS idx_clients_last_used ON clients(last_used_at);
@@ -167,7 +172,7 @@ export function openDb(file) {
         CREATE INDEX IF NOT EXISTS idx_encargo_items_encargo_id ON encargo_items(encargo_id);
       `);
       db.prepare("UPDATE meta SET value = '2' WHERE key = 'schema_version'").run();
-    } else if (v !== 2 && v !== SCHEMA_VERSION) {
+    } else if (v !== 2 && v !== 3 && v !== SCHEMA_VERSION) {
       throw new Error(
         `Esquema de base de datos no soportado: versión ${row.value} (esperada ${SCHEMA_VERSION}). Restaura un respaldo o migra manualmente.`
       );
@@ -179,6 +184,24 @@ export function openDb(file) {
       db.exec('ALTER TABLE sales ADD COLUMN revision INTEGER NOT NULL DEFAULT 0');
       db.exec('ALTER TABLE sale_items ADD COLUMN custom_price INTEGER NOT NULL DEFAULT 0');
       db.prepare("UPDATE meta SET value = '3' WHERE key = 'schema_version'").run();
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+  // v3 -> v4: campos de perfil de cliente (aditivo). Se comprueba columna por
+  // columna porque una base v1 recibe `clients` ya en formato v4 desde SCHEMA.
+  if (Number(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value) === 3) {
+    db.exec('BEGIN');
+    try {
+      for (const column of ['phone', 'email', 'address', 'notes', 'updated_at']) {
+        const exists = db.prepare('PRAGMA table_info(clients)').all().some((c) => c.name === column);
+        if (!exists) {
+          db.exec(`ALTER TABLE clients ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+        }
+      }
+      db.prepare("UPDATE meta SET value = '4' WHERE key = 'schema_version'").run();
       db.exec('COMMIT');
     } catch (e) {
       db.exec('ROLLBACK');

@@ -27,9 +27,11 @@ import {
   logAudit,
   listAudit,
   listClients,
-  upsertClient,
-  renameClient,
-  deleteClient,
+  listClientProfiles,
+  upsertClientDetailed,
+  updateClient,
+  deleteClientDetailed,
+  listClientSales,
   createEncargo,
   getEncargo,
   listEncargos,
@@ -340,23 +342,56 @@ export function createApp(opts) {
       return sendJson(res, 200, { clients: listClients(db, limit) }, {}, req);
     }
 
+    if (method === 'GET' && pathname === '/api/clients/profiles') {
+      const limit = Number(url.searchParams.get('limit')) || 500;
+      return sendJson(res, 200, { clients: listClientProfiles(db, limit) }, {}, req);
+    }
+
     if (method === 'POST' && pathname === '/api/clients') {
       const body = await readJsonBody(req);
-      const name = upsertClient(db, body?.name);
-      if (!name) throw new HttpError(400, 'invalid_client_name', 'Nombre de cliente inválido');
-      return sendJson(res, 201, { name });
+      const input = body !== null && typeof body === 'object' && !Array.isArray(body) ? body : { name: body?.name };
+      const result = upsertClientDetailed(db, input);
+      if (!result) throw new HttpError(400, 'invalid_client_name', 'Nombre de cliente inválido');
+      const ip = clientIp(req, trustProxy);
+      if (result.created) {
+        logAudit(db, 'client.create', ip, { id: result.id, name: result.name });
+      } else if (result.changedFields.length > 0) {
+        logAudit(db, 'client.update', ip, { id: result.id, name: result.name, changed: result.changedFields });
+      }
+      return sendJson(res, 201, { name: result.name });
     }
 
     if (method === 'PUT' && pathname === '/api/clients') {
       const body = await readJsonBody(req);
-      const name = renameClient(db, body?.from, body?.to);
-      return sendJson(res, 200, { name });
+      const result = updateClient(db, body ?? {});
+      if (result.renamed || result.changedFields.length > 0) {
+        const detail = { id: result.id };
+        if (result.renamed) {
+          detail.from = result.from;
+          detail.to = result.to;
+        }
+        if (result.changedFields.length > 0) detail.changed = result.changedFields;
+        logAudit(db, 'client.update', clientIp(req, trustProxy), detail);
+      }
+      return sendJson(res, 200, { name: result.name });
     }
 
     if (method === 'DELETE' && pathname === '/api/clients') {
       const name = url.searchParams.get('name');
-      const deleted = deleteClient(db, name);
-      return sendJson(res, 200, { name: deleted });
+      const deleted = deleteClientDetailed(db, name);
+      logAudit(db, 'client.delete', clientIp(req, trustProxy), { id: deleted.id, name: deleted.name });
+      return sendJson(res, 200, { name: deleted.name });
+    }
+
+    if (method === 'GET' && pathname === '/api/clients/sales') {
+      if (!sellerOk) {
+        throw new HttpError(401, 'seller_token_required', 'Se requiere X-Seller-Token');
+      }
+      const requestedName = url.searchParams.get('name') ?? '';
+      const rawLimit = url.searchParams.get('limit');
+      const limit = rawLimit === null || !Number.isFinite(Number(rawLimit)) ? undefined : Number(rawLimit);
+      const sales = listClientSales(db, requestedName, limit);
+      return sendJson(res, 200, { clientName: requestedName.trim(), sales }, {}, req);
     }
 
     // ---- Encargos (Pedidos a futuro) ----
