@@ -151,7 +151,7 @@ test('customers view edits and deletes directory entries with accessible names a
   // 404 on delete: same honest cleanup, no ghost name left in cm_clients
   assert.match(
     app,
-    /res\.status === 404\) \{\s*S\.forgetClient\(name\);\s*if \(state\.customerEditName === name\) state\.customerEditName = null;\s*state\.clients = S\.loadClients\(\);\s*renderCustomersList\(\);\s*showCustomerStatus\('Ese cliente ya no estaba en la lista; lo quité de este dispositivo\.', 'failure'\);\s*S\.forgetClientProfile\(name\)/
+    /res\.status === 404\) \{\s*S\.forgetClient\(name\);\s*if \(state\.customerEditName === name\) state\.customerEditName = null;\s*state\.clients = S\.loadClients\(\);\s*renderCustomersList\(\);\s*showCustomerStatus\('Ese cliente ya no estaba en la lista; lo quité de este dispositivo\.', 'failure'\);\s*S\.forgetClientProfile\(name\);\s*S\.removePendingClient\(name\)/
   );
 
   // In-flight buttons disabled inside try, re-enabled in finally

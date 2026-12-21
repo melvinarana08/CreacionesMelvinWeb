@@ -281,10 +281,17 @@ conserva su configuración. IndexedDB y la sesión del navegador son independien
   campos no vacíos sobre filas existentes (tocar un cliente nunca borra su perfil). Los
   clientes creados sin conexión entran en una bandeja local acotada (`cm_pending_clients`,
   máx. 50, dedupe por nombre) y se vacían automáticamente al reconectar: un 4xx definitivo
-  descarta la entrada (el perfil queda en caché local) y solo un fallo de red la conserva
-  para reintentar. Cada create/update/delete de cliente se registra en `audit_log` sin
-  valores de perfil. Los snapshots de venta (precio/talla cobrados y correcciones) siguen
-  siendo inmutables; renombrar o borrar un cliente no reescribe ventas ni encargos.
+  descarta la entrada (el perfil queda en caché local) y un fallo de red o del servidor
+  (5xx) conserva la entrada para reintentar. Cada create/update/delete de cliente se
+  registra en `audit_log` sin valores de perfil. Los snapshots de venta (precio/talla
+  cobrados y correcciones) siguen siendo inmutables; renombrar o borrar un cliente no
+  reescribe ventas ni encargos. Editar o borrar un cliente que aún está solo en la
+  bandeja actualiza o limpia esa entrada para no resucitarlo en el siguiente reintento.
+- **Riesgo residual:** `GET /api/clients/profiles` mantiene el mismo nivel público que
+  `/api/clients` (decisión 21) y expone teléfono, correo, dirección y notas sin sesión
+  adicional; la red autorizada/Cloudflare Access y el `SELLER_TOKEN` de ventas siguen
+  siendo el límite. Proteger los perfiles con token queda como mejora futura, fuera de
+  este incremento.
 - **Por qué:** la persistencia real entre despliegues y entre los dos orígenes (LAN/HTTPS)
   depende de SQLite en el volumen persistente; antes solo se guardaban nombres y las
   creaciones sin conexión quedaban únicamente en localStorage, sin reintento al reconectar.

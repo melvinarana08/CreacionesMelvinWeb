@@ -41,7 +41,9 @@ Aplicación web móvil (PWA offline-first) para registrar ventas de ropa por tal
   también persiste una copia en caché local (`cm_clients` + `cm_client_profiles`) para las
   sugerencias sin conexión. Los clientes creados sin conexión entran en una bandeja local
   acotada (`cm_pending_clients`) y se envían al servidor automáticamente al reconectar
-  (arranque, botón Sincronizar, regreso a la app o evento online). Las filas muestran el
+  (arranque, botón Sincronizar, regreso a la app o evento online); un 4xx definitivo
+  descarta la entrada y la red o un 5xx la conservan para reintentar, y editar o borrar
+  un pendiente actualiza/limpia la bandeja para no resucitarlo. Las filas muestran el
   resumen del perfil, la búsqueda también coincide por teléfono/correo/dirección/notas,
   y cada cliente tiene acciones accesibles **Historial / Editar / Borrar** (borrar no toca
   las ventas ni encargos ya registrados con ese nombre).

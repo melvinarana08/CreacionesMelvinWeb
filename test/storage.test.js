@@ -275,6 +275,8 @@ test('queuePendingClient acumula, sanea y deduplica por nombre sin distinguir ma
 
 test('removePendingClient elimina sin distinguir mayúsculas y devuelve false si no existe', () => {
   S.queuePendingClient({ name: 'Ana', phone: '555' });
+  assert.equal(S.hasPendingClient('  ana '), true);
+  assert.equal(S.hasPendingClient('Beto'), false);
   assert.equal(S.removePendingClient('  ana '), true);
   assert.deepEqual(S.listPendingClients(), []);
   assert.equal(S.removePendingClient('Ana'), false);

@@ -53,6 +53,21 @@ test('storage.js mantiene cm_clients y agrega caché de perfiles y bandeja offli
   assert.match(storage, /export function queuePendingClient\(profile\)/);
   assert.match(storage, /export function listPendingClients\(\)/);
   assert.match(storage, /export function removePendingClient\(name\)/);
+  assert.match(storage, /export function hasPendingClient\(name\)/);
+});
+
+test('bandeja offline: 5xx conserva la entrada; borrar/editar un pendiente no lo resucita', () => {
+  assert.match(app, /pendingClientSyncOutcome/);
+  assert.match(app, /const outcome = pendingClientSyncOutcome\(res\)/);
+  assert.match(app, /outcome === 'synced' \|\| outcome === 'discard'/);
+  // La edición de un cliente aún no sincronizado actualiza la bandeja en vez de llamar a PUT.
+  assert.match(app, /if \(S\.hasPendingClient\(oldName\)\) \{[\s\S]{0,500}S\.removePendingClient\(oldName\);\s*S\.queuePendingClient\(\{ name: newName/);
+  assert.match(app, /Cambios guardados; se sincronizarán con el servidor automáticamente\./);
+  // El borrado (éxito 200 y 404) limpia la bandeja para no recrear el cliente después.
+  const deleteAt = app.indexOf('async function deleteCustomer(');
+  const deleteBody = app.slice(deleteAt, app.indexOf('\nasync function createCustomer(', deleteAt));
+  const removeCalls = deleteBody.match(/S\.removePendingClient\(name\)/g) || [];
+  assert.ok(removeCalls.length >= 2, `borrar debe limpiar la bandeja en éxito y 404: ${removeCalls.length}`);
 });
 
 test('loadClientsList une perfiles del servidor preservando su orden y deja locales al final', () => {

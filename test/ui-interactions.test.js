@@ -8,6 +8,7 @@ import {
   filterCustomerSuggestions,
   formatClientProfileSummary,
   normalizeClientProfile,
+  pendingClientSyncOutcome,
   performShare,
   runPendingSync,
   syncResultMessage,
@@ -378,4 +379,18 @@ test('normalizeClientProfile rechaza valores que no son texto y exceden el máxi
   const overLimit = normalizeClientProfile({ notes: 'n'.repeat(501) });
   assert.equal(overLimit.ok, false);
   assert.match(overLimit.reason, /500/);
+});
+
+test('pendingClientSyncOutcome conserva la bandeja ante red/5xx y la vacía ante 2xx/4xx', () => {
+  for (const status of [200, 201]) {
+    assert.equal(pendingClientSyncOutcome({ ok: true, status }), 'synced');
+  }
+  for (const status of [400, 404, 409, 422]) {
+    assert.equal(pendingClientSyncOutcome({ ok: false, status, error: { code: 'x' } }), 'discard');
+  }
+  for (const status of [500, 502, 503]) {
+    assert.equal(pendingClientSyncOutcome({ ok: false, status, error: { code: 'x' } }), 'retry');
+  }
+  assert.equal(pendingClientSyncOutcome({ ok: false, networkError: true, status: 0 }), 'retry');
+  assert.equal(pendingClientSyncOutcome(null), 'retry');
 });

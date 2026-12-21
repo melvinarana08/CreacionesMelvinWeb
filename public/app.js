@@ -17,6 +17,7 @@ import {
   filterCustomerSuggestions,
   formatClientProfileSummary,
   normalizeClientProfile,
+  pendingClientSyncOutcome,
   performShare,
   shouldDismissCustomerSuggestions,
   shouldShowCustomerSuggestions,
@@ -1849,9 +1850,9 @@ function renderClientState() {
 /**
  * Descarga la bandeja de clientes creados sin conexión: POST /api/clients por
  * cada uno. Un solo vuelo (flag) para no solaparse con sí misma; cada éxito o
- * error definitivo (4xx) la vacía, y solo un fallo de red conserva el elemento
- * para reintentarlo más tarde. Sin red no genera bucle: sale tras el primer
- * intento fallido.
+ * error definitivo (4xx) la vacía, y un fallo de red o del servidor (5xx)
+ * conserva el elemento para reintentarlo más tarde. Sin red no genera bucle:
+ * sale tras el primer intento fallido.
  */
 let flushingClients = false;
 async function flushPendingClients() {
@@ -1863,14 +1864,11 @@ async function flushPendingClients() {
     for (const profile of pending) {
       try {
         const res = await Api.postClient(profile.name, profile);
-        if (res.ok) {
+        const outcome = pendingClientSyncOutcome(res);
+        if (outcome === 'synced' || outcome === 'discard') {
           S.removePendingClient(profile.name);
-        } else if (res.networkError) {
-          break; // sin conexión: la bandeja queda intacta para el próximo intento
         } else {
-          // 4xx definitivo (nombre inválido/duplicado): se descarta la entrada
-          // para no spamear al servidor; el perfil queda en la caché local.
-          S.removePendingClient(profile.name);
+          break; // sin conexión o error 5xx: la bandeja queda intacta para el próximo intento
         }
       } catch {
         break; // error inesperado de red: reintentar más tarde
@@ -2174,6 +2172,24 @@ async function commitCustomerEdit(rawInputs, saveBtn, cancelBtn) {
     renderCustomersList();
     return;
   }
+  // Un cliente creado sin conexión aún vive en la bandeja local y no en el
+  // servidor: editar su perfil/nombre actualiza la entrada pendiente en vez de
+  // llamar a PUT (que respondería 404 y podría resucitarlo después).
+  if (S.hasPendingClient(oldName)) {
+    const fullProfile = validated.profile;
+    S.renameClient(oldName, newName);
+    S.renameClientProfile(oldName, newName);
+    S.rememberClientProfile({ name: newName, ...fullProfile });
+    S.removePendingClient(oldName);
+    S.queuePendingClient({ name: newName, ...fullProfile });
+    state.customerEditName = null;
+    state.clientProfiles = S.loadClientProfiles();
+    state.clients = S.loadClients();
+    renderCustomersList();
+    showCustomerStatus('Cambios guardados; se sincronizarán con el servidor automáticamente.', 'success');
+    flushPendingClients();
+    return;
+  }
   saveBtn.disabled = true;
   cancelBtn.disabled = true;
   try {
@@ -2230,6 +2246,7 @@ async function deleteCustomer(name, deleteBtn, editBtn) {
         renderCustomersList();
         showCustomerStatus('Ese cliente ya no estaba en la lista; lo quité de este dispositivo.', 'failure');
         S.forgetClientProfile(name);
+        S.removePendingClient(name);
       } else {
         showCustomerStatus(res.error?.message || 'No se pudo borrar el cliente.', 'failure');
       }
@@ -2237,6 +2254,7 @@ async function deleteCustomer(name, deleteBtn, editBtn) {
     }
     S.forgetClient(name);
     S.forgetClientProfile(name);
+    S.removePendingClient(name);
     if (state.customerEditName === name) state.customerEditName = null;
     state.clientProfiles = S.loadClientProfiles();
     state.clients = S.loadClients();

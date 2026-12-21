@@ -10,7 +10,9 @@ Todas las fechas en hora local del autor. Formato inspirado en [Keep a Changelog
   local `cm_clients` y se agrega una caché de perfiles (`cm_client_profiles`) resistente a JSON
   malformado, junto con una bandeja acotada (`cm_pending_clients`) para clientes creados sin
   conexión que se sincronizan solos al reconectar (arranque, Sincronizar, `visibilitychange` y
-  evento `online`).
+  evento `online`); un 4xx definitivo descarta la entrada y la red/5xx la conserva para
+  reintentar, mientras editar o borrar un pendiente actualiza/limpia la bandeja para no
+  resucitarlo.
 - La lista de clientes muestra el resumen del perfil (teléfono/correo/dirección), preserva el
   orden de recencia del servidor en la fusión (corrige el orden invertido al mezclar con el
   directorio local), agrega los clientes solo locales al final y la búsqueda también coincide

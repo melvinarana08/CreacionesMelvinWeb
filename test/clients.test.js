@@ -406,6 +406,19 @@ test('validación de perfil → 400 invalid_client_profile, sin crear ni mutar d
   assert.equal(badName.data.error.code, 'invalid_client_name');
 });
 
+test('PUT sin to ni campos de perfil mantiene el 400 legacy', async (t) => {
+  const ctx = await startServer();
+  t.after(ctx.close);
+  await jsonFetch(ctx.base, '/api/clients', { method: 'POST', body: { name: 'Ana', phone: '555' } });
+  for (const body of [{ from: 'Ana' }, { from: 'Ana', extra: true }]) {
+    const r = await jsonFetch(ctx.base, '/api/clients', { method: 'PUT', body });
+    assert.equal(r.status, 400, JSON.stringify(body));
+    assert.equal(r.data.error.code, 'invalid_client_name');
+  }
+  assert.equal(ctx.db.prepare('SELECT COUNT(*) AS n FROM clients').get().n, 1);
+  assert.equal(ctx.db.prepare('SELECT phone FROM clients').get().phone, '555');
+});
+
 test('los campos de perfil se recortan (trim) al guardar', async (t) => {
   const ctx = await startServer();
   t.after(ctx.close);

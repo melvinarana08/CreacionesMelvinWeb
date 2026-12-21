@@ -570,6 +570,10 @@ export function updateClient(db, input) {
     }
   }
   const profileProvided = normalizeClientProfileInput(input);
+  if (input.to === undefined && Object.keys(profileProvided).length === 0) {
+    // Mantiene el contrato legacy: un PUT sin `to` ni campos de perfil era inválido.
+    throw new HttpError(400, 'invalid_client_name', `Nombre de cliente inválido (máx ${MAX_CLIENT_NAME} caracteres y no vacío)`);
+  }
   const source = db
     .prepare('SELECT id, name, phone, email, address, notes FROM clients WHERE name = ? COLLATE NOCASE LIMIT 1')
     .get(fromName);

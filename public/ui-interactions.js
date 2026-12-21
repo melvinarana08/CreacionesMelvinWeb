@@ -255,6 +255,19 @@ export const CLIENT_PROFILE_FIELDS = Object.freeze(['phone', 'email', 'address',
 export const CLIENT_PROFILE_MAX_LENGTHS = Object.freeze({ phone: 40, email: 120, address: 200, notes: 500 });
 
 /**
+ * Clasifica la respuesta de POST /api/clients para una entrada de la bandeja
+ * offline: 2xx sincroniza, 4xx definitivo descarta, red o 5xx conserva para
+ * reintentar más tarde.
+ */
+export function pendingClientSyncOutcome(result) {
+  if (result?.ok) return 'synced';
+  if (result?.networkError) return 'retry';
+  const status = Number(result?.status);
+  if (Number.isInteger(status) && status >= 400 && status < 500) return 'discard';
+  return 'retry';
+}
+
+/**
  * Valida y normaliza el perfil opcional de un cliente: recorta espacios,
  * tolera campos ausentes (opcionales) y rechaza valores que no son texto o que
  * exceden el máximo del servidor (schema v4). Devuelve

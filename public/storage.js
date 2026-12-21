@@ -492,6 +492,13 @@ export function listPendingClients() {
   }
 }
 
+export function hasPendingClient(name) {
+  if (typeof name !== 'string') return false;
+  const clean = name.trim();
+  if (!clean) return false;
+  return listPendingClients().some((p) => sameClientKey(p.name, clean));
+}
+
 export function removePendingClient(name) {
   if (typeof name !== 'string') return false;
   const clean = name.trim();
