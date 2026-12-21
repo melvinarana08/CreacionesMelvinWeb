@@ -9,7 +9,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/styles.css" fetchpriority="high">
-  <link rel="modulepreload" href="/domain.js?v=29" fetchpriority="low">
+  <link rel="modulepreload" href="/domain.js?v=30" fetchpriority="low">
   <link rel="modulepreload" href="/corbata.js" fetchpriority="low">
   <link rel="modulepreload" href="/storage.js" fetchpriority="low">
   <link rel="modulepreload" href="/api.js" fetchpriority="low">
@@ -173,10 +173,18 @@
   <!-- ============ CLIENTES ============ -->
   <main id="customersView" class="card customers-view" aria-label="Clientes" hidden>
     <h2>Clientes guardados</h2>
-    <p class="muted">Guardá nombres para encontrarlos al vender. También podés escribir un nombre libre en la venta.</p>
+    <p class="muted">Guardá clientes con su perfil (teléfono, correo, dirección y notas) para encontrarlos al vender. También podés escribir un nombre libre en la venta.</p>
     <form id="createCustomerForm" class="customer-form">
       <label for="customerNameInput">Nombre del cliente</label>
       <input id="customerNameInput" type="text" maxlength="100" autocomplete="name" required placeholder="Nombre del cliente">
+      <label for="customerPhoneInput">Teléfono (opcional)</label>
+      <input id="customerPhoneInput" name="customer-phone" type="tel" maxlength="40" autocomplete="tel" inputmode="tel" placeholder="Ej. 5555-1234">
+      <label for="customerEmailInput">Correo (opcional)</label>
+      <input id="customerEmailInput" name="customer-email" type="email" maxlength="120" autocomplete="email" placeholder="cliente@correo.com">
+      <label for="customerAddressInput">Dirección (opcional)</label>
+      <input id="customerAddressInput" name="customer-address" type="text" maxlength="200" autocomplete="street-address" placeholder="Dirección o referencia">
+      <label for="customerNotesInput">Notas (opcional)</label>
+      <input id="customerNotesInput" name="customer-notes" type="text" maxlength="500" placeholder="Ej. prefiere mensajes por WhatsApp">
       <button type="submit" id="createCustomerBtn" class="btn btn-primary">Guardar cliente</button>
     </form>
     <p id="customerCreateStatus" class="status-text" role="status" aria-live="polite" hidden></p>
@@ -372,22 +380,44 @@
   </dialog>
 
   <dialog id="pricesDialog" class="product-dialog" aria-labelledby="pricesDialogTitle">
-    <div class="dialog-content">
-      <h2 id="pricesDialogTitle">Consultar precios</h2>
-      <p class="muted">Precios vigentes del catálogo.</p>
-      <label class="field-label" for="pricesFilter">Filtrar por producto</label>
-      <select id="pricesFilter" aria-label="Filtrar por producto"></select>
-      <div id="pricesList" class="price-list"></div>
-      <div class="dialog-actions">
+    <div class="dialog-frame">
+      <header class="dialog-header">
+        <h2 id="pricesDialogTitle">Consultar precios</h2>
+        <button type="button" id="closePricesXBtn" class="dialog-close-btn" aria-label="Cerrar consulta de precios">✕</button>
+      </header>
+      <div class="dialog-scroll">
+        <p class="muted">Precios vigentes del catálogo.</p>
+        <label class="field-label" for="pricesFilter">Filtrar por producto</label>
+        <select id="pricesFilter" aria-label="Filtrar por producto"></select>
+        <div id="pricesList" class="price-list"></div>
+      </div>
+      <div class="dialog-footer dialog-actions">
         <button type="button" id="closePricesBtn" class="btn">Cerrar</button>
       </div>
     </div>
   </dialog>
 
+  <dialog id="clientHistoryDialog" class="product-dialog" aria-labelledby="clientHistoryTitle">
+    <div class="dialog-frame">
+      <header class="dialog-header">
+        <h2 id="clientHistoryTitle">Historial del cliente</h2>
+        <button type="button" id="closeClientHistoryXBtn" class="dialog-close-btn" aria-label="Cerrar historial del cliente">✕</button>
+      </header>
+      <div class="dialog-scroll">
+        <p id="clientHistoryProfile" class="muted client-history-profile"></p>
+        <p id="clientHistoryStatus" class="status-text" role="status" hidden></p>
+        <div id="clientHistoryList" class="local-sales-list"></div>
+      </div>
+      <div class="dialog-footer dialog-actions">
+        <button type="button" id="closeClientHistoryBtn" class="btn">Cerrar</button>
+      </div>
+    </div>
+  </dialog>
+
   <footer class="app-footer">
-    <span id="appVersion" class="app-version" aria-live="polite">cache v29</span>
+    <span id="appVersion" class="app-version" aria-live="polite">cache v30</span>
   </footer>
 
-  <script type="module" src="/app.js?v=29"></script>
+  <script type="module" src="/app.js?v=30"></script>
 </body>
 </html>

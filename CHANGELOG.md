@@ -4,6 +4,33 @@ Todas las fechas en hora local del autor. Formato inspirado en [Keep a Changelog
 
 ## [Unreleased]
 
+### Clientes con perfil, historial por cliente y persistencia real
+- La vista Clientes guarda cada cliente en el servidor SQLite (esquema v4 aditivo) con nombre,
+  teléfono, correo, dirección y notas opcionales; se mantiene la compatibilidad con el directorio
+  local `cm_clients` y se agrega una caché de perfiles (`cm_client_profiles`) resistente a JSON
+  malformado, junto con una bandeja acotada (`cm_pending_clients`) para clientes creados sin
+  conexión que se sincronizan solos al reconectar (arranque, Sincronizar, `visibilitychange` y
+  evento `online`).
+- La lista de clientes muestra el resumen del perfil (teléfono/correo/dirección), preserva el
+  orden de recencia del servidor en la fusión (corrige el orden invertido al mezclar con el
+  directorio local), agrega los clientes solo locales al final y la búsqueda también coincide
+  por teléfono, correo, dirección y notas sin perder coincidencias de nombre.
+- Edición inline extendida a nombre + perfil completo (Guardar/Cancelar, Enter/Escape, foco
+  conservado) vía `PUT /api/clients` con `{ from, to, ...perfil }`; borrado con la confirmación
+  existente (las ventas/encargos conservan el nombre) y olvido del perfil local. Las mutaciones
+  de cliente quedan auditadas en el servidor sin valores de perfil.
+- Nuevo diálogo de historial por cliente (accesible desde cada fila): perfil visible, ventas
+  asignadas de la más reciente a la más antigua con folio, fecha, estado Anulada, total y líneas
+  de producto, con detalle de venta en solo lectura, token de vendedor cuando aplica, protección
+  contra carreras entre aperturas y cierre por X de cabecera, botón Cerrar y Escape.
+- Diálogo Consultar precios ahora se cierra con una X visible en su cabecera (objetivo táctil
+  de 44px, etiqueta "Cerrar consulta de precios") sin desplazarse: cabecera y pie fijos con la
+  lista desplazable en el medio, y se abre de inmediato con el catálogo cacheado refrescando
+  desde la red después (antes esperaba la red antes de mostrarse).
+- Caché PWA actualizada a `cm-sales-v30` (`/app.js?v=30`, `/domain.js?v=30`, footer `cache v30`);
+  la API sigue sin caché. Deuda, pagos/abonos y tickets de deuda quedan explícitamente para el
+  próximo lanzamiento.
+
 ### Sistema visual cálido y sin slop
 - Rediseño visual completo de la PWA: superficies neutras cálidas tipo papel crudo (`#f4f1ea` / `#fffdf9`) con tinta marrón oscura y el teal de marca como único acento escaso (`#0f5b54`); modo noche con rampa cálida oscura y botón primario claro; E-ink sigue en blanco/negro con bordes de 2px.
 - Cabecera y chrome neutros con hairline en lugar de relleno teal; radios por tamaño (controles 10px, etiquetas 6px, tarjetas 14px, sin píldoras globales), tipografía 400–600 con cifras tabulares, espaciado en grilla de 4px, sombras neutras suaves y sin glows; tarjetas anidadas de Encargos/Catálogo aplanadas y firma de "etiqueta de talle" en chips, recibo punteado y total protagonista.

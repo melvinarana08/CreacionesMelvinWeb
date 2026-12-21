@@ -3,7 +3,7 @@
 // limpiar carrito → sincronizar con el servidor (idempotente por UUID).
 'use strict';
 
-import * as D from './domain.js?v=29';
+import * as D from './domain.js?v=30';
 import { isCorbata } from './corbata.js';
 import * as S from './storage.js';
 import * as Api from './api.js';
@@ -15,6 +15,8 @@ import {
   runPendingSync,
   syncResultMessage,
   filterCustomerSuggestions,
+  formatClientProfileSummary,
+  normalizeClientProfile,
   performShare,
   shouldDismissCustomerSuggestions,
   shouldShowCustomerSuggestions,
@@ -44,6 +46,7 @@ const state = {
   finishBtnVisible: false,
   encargos: [],
   clients: S.loadClients(),
+  clientProfiles: S.loadClientProfiles(),
   customerSuggestionsEngaged: false,
   encargoMode: false,
   activeEncargoId: null,
@@ -305,8 +308,15 @@ function renderPricesList() {
   }
 }
 
-/** Abre la consulta de precios refrescando el catálogo desde el servidor cuando hay conexión. */
-async function openPricesDialog() {
+/** Abre la consulta de precios de inmediato con el catálogo cacheado; la red refresca después. */
+function openPricesDialog() {
+  renderPricesFilter();
+  renderPricesList();
+  $('pricesDialog').showModal();
+  refreshPricesCatalog();
+}
+
+async function refreshPricesCatalog() {
   const res = await Api.fetchCatalog();
   if (res.ok && Array.isArray(res.data?.catalog)) {
     state.catalog = D.orderCatalogSizes(res.data.catalog);
@@ -319,7 +329,6 @@ async function openPricesDialog() {
   renderStatus();
   renderPricesFilter();
   renderPricesList();
-  $('pricesDialog').showModal();
 }
 
 function renderStatus() {
@@ -393,6 +402,9 @@ async function syncAll({ announce = false } = {}) {
     renderStatus();
     const result = syncResultMessage(outcome, state.pendingCount, conflicts, outcome.networkFailed || (!navigator.onLine && !outcome.sent));
     showSyncStatus(announce || records.length || current.length ? result.text : '', result.type);
+    // La bandeja de clientes creados sin conexión se envía con la misma
+    // oportunidad de sincronización (arranque, botón, visibilitychange y online).
+    await flushPendingClients();
   } catch (error) {
     console.error('No se pudo leer o actualizar la cola local:', error);
     showSyncStatus('No se pudo revisar la cola local. Las ventas guardadas se conservan; reintentá.', 'failure');
@@ -969,6 +981,7 @@ function showCustomersView() {
   $('adminView').hidden = true;
   $('customersView').hidden = false;
   $('mobileCartBar').hidden = true;
+  state.clientProfiles = S.loadClientProfiles();
   state.clients = S.loadClients();
   renderCustomersList();
   loadClientsList();
@@ -1823,22 +1836,90 @@ async function printEncargosSummaryTicketAction(event) {
 
 // ---------------- Directorio y selector de clientes ----------------
 
-async function loadClientsList() {
-  state.clients = S.loadClients();
+function getCustomerProfile(name) {
+  const key = String(name).trim().toLocaleLowerCase('es');
+  return state.clientProfiles.find((p) => typeof p?.name === 'string' && p.name.toLocaleLowerCase('es') === key) || null;
+}
+
+function renderClientState() {
   if (state.customerSuggestionsEngaged) renderInlineCustomerSuggestions();
   if (!$('customersView').hidden) renderCustomersList();
+}
+
+/**
+ * Descarga la bandeja de clientes creados sin conexión: POST /api/clients por
+ * cada uno. Un solo vuelo (flag) para no solaparse con sí misma; cada éxito o
+ * error definitivo (4xx) la vacía, y solo un fallo de red conserva el elemento
+ * para reintentarlo más tarde. Sin red no genera bucle: sale tras el primer
+ * intento fallido.
+ */
+let flushingClients = false;
+async function flushPendingClients() {
+  if (flushingClients) return;
+  flushingClients = true;
   try {
-    const res = await Api.fetchClients();
-    if (res.ok && Array.isArray(res.data?.clients)) {
-      for (const c of res.data.clients) {
-        if (c && c.name) S.rememberClient(c.name);
+    const pending = S.listPendingClients();
+    if (!pending.length) return;
+    for (const profile of pending) {
+      try {
+        const res = await Api.postClient(profile.name, profile);
+        if (res.ok) {
+          S.removePendingClient(profile.name);
+        } else if (res.networkError) {
+          break; // sin conexión: la bandeja queda intacta para el próximo intento
+        } else {
+          // 4xx definitivo (nombre inválido/duplicado): se descarta la entrada
+          // para no spamear al servidor; el perfil queda en la caché local.
+          S.removePendingClient(profile.name);
+        }
+      } catch {
+        break; // error inesperado de red: reintentar más tarde
       }
-      state.clients = S.loadClients();
-      if (state.customerSuggestionsEngaged) renderInlineCustomerSuggestions();
-      if (!$('customersView').hidden) renderCustomersList();
     }
+    state.clientProfiles = S.loadClientProfiles();
+    state.clients = S.loadClients();
+    renderClientState();
+    await loadClientsList();
+  } finally {
+    flushingClients = false;
+  }
+}
+
+async function loadClientsList() {
+  // Estado local inmediato: nunca se bloquea la UI esperando la red.
+  state.clientProfiles = S.loadClientProfiles();
+  state.clients = S.loadClients();
+  renderClientState();
+  try {
+    const res = await Api.fetchClientProfiles();
+    if (!res.ok || !Array.isArray(res.data?.clients)) return;
+    const serverProfiles = res.data.clients.filter((p) => p && typeof p.name === 'string' && p.name.trim());
+    if (!serverProfiles.length) return;
+    // El orden del servidor (más recientes primero) manda; los perfiles solo
+    // locales y los nombres legacy de cm_clients van después, sin duplicados.
+    const merged = [];
+    const seen = new Set();
+    for (const profile of serverProfiles) {
+      const key = profile.name.toLocaleLowerCase('es');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(profile);
+    }
+    for (const local of [...S.loadClientProfiles(), ...S.loadClients().filter((n) => typeof n === 'string').map((name) => ({ name }))]) {
+      const clean = typeof local?.name === 'string' ? local.name.trim() : '';
+      if (!clean) continue;
+      const key = clean.toLocaleLowerCase('es');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(local.name ? { ...local, name: clean } : { name: clean });
+    }
+    S.saveClientProfiles(merged);
+    S.saveClients(merged.map((p) => p.name));
+    state.clientProfiles = S.loadClientProfiles();
+    state.clients = S.loadClients();
+    renderClientState();
   } catch {
-    /* offline */
+    /* offline: se conserva el estado local */
   }
 }
 
@@ -1922,7 +2003,24 @@ function renderCustomersList() {
   const list = $('customersList');
   list.replaceChildren();
   const query = $('customerSearchInput').value.trim();
-  const matches = query ? filterCustomerSuggestions(state.clients, query) : state.clients;
+  let matches;
+  if (query) {
+    // Nombres con tolerancia a tipeos + coincidencias por perfil
+    // (teléfono/correo/dirección/notas, sin distinguir mayúsculas).
+    const matched = new Set(filterCustomerSuggestions(state.clients, query, state.clients.length || 1).map((n) => n.toLocaleLowerCase('es')));
+    const needle = query.toLocaleLowerCase('es');
+    for (const profile of state.clientProfiles) {
+      if (typeof profile?.name !== 'string') continue;
+      const key = profile.name.toLocaleLowerCase('es');
+      if (matched.has(key)) continue;
+      const profileHit = ['phone', 'email', 'address', 'notes']
+        .some((field) => typeof profile[field] === 'string' && profile[field].toLocaleLowerCase('es').includes(needle));
+      if (profileHit) matched.add(key);
+    }
+    matches = state.clients.filter((name) => matched.has(name.toLocaleLowerCase('es')));
+  } else {
+    matches = state.clients;
+  }
   // Si el cliente en edición desapareció del directorio, cancelar la edición
   // (el filtro de búsqueda solo oculta la fila, no la descarta).
   if (state.customerEditName && !state.clients.some((name) => name === state.customerEditName)) {
@@ -1945,8 +2043,15 @@ function renderCustomersList() {
 
 function renderCustomerDisplayRow(name) {
   const item = el('li', 'customer-list-item');
-  const label = el('span', 'customer-name', name);
+  const info = el('div', 'customer-info');
+  info.append(el('span', 'customer-name', name));
+  const summary = formatClientProfileSummary(getCustomerProfile(name));
+  if (summary) info.append(el('span', 'customer-profile-summary', summary));
   const actions = el('div', 'customer-actions');
+  const historyBtn = el('button', 'btn btn-small', 'Historial');
+  historyBtn.type = 'button';
+  historyBtn.setAttribute('aria-label', `Ver historial de ${name}`);
+  historyBtn.addEventListener('click', () => openClientHistory(name));
   const editBtn = el('button', 'btn btn-small', 'Editar');
   editBtn.type = 'button';
   editBtn.setAttribute('aria-label', `Editar ${name}`);
@@ -1955,37 +2060,71 @@ function renderCustomerDisplayRow(name) {
   deleteBtn.type = 'button';
   deleteBtn.setAttribute('aria-label', `Borrar ${name}`);
   deleteBtn.addEventListener('click', () => deleteCustomer(name, deleteBtn, editBtn));
-  actions.append(editBtn, deleteBtn);
-  item.append(label, actions);
+  actions.append(historyBtn, editBtn, deleteBtn);
+  item.append(info, actions);
   return item;
 }
 
+const CUSTOMER_EDIT_FIELDS = [
+  ['phone', 'Teléfono', 40],
+  ['email', 'Correo', 120],
+  ['address', 'Dirección', 200],
+  ['notes', 'Notas', 500],
+];
+
 function renderCustomerEditRow(name) {
   const item = el('li', 'customer-list-item customer-list-item-editing');
+  const profile = getCustomerProfile(name) || {};
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'customer-name-input';
   input.value = name;
   input.maxLength = 100;
   input.setAttribute('aria-label', `Renombrar ${name}`);
+  const profileInputs = {};
+  const fields = el('div', 'customer-edit-fields');
+  for (const [field, label, maxLength] of CUSTOMER_EDIT_FIELDS) {
+    const fieldLabel = el('label', 'customer-edit-field', label);
+    const profileInput = document.createElement('input');
+    profileInput.type = 'text';
+    profileInput.className = 'customer-profile-input';
+    profileInput.maxLength = maxLength;
+    profileInput.value = typeof profile[field] === 'string' ? profile[field] : '';
+    profileInput.setAttribute('aria-label', `${label} de ${name}`);
+    profileInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        cancelCustomerEdit();
+      }
+    });
+    profileInputs[field] = profileInput;
+    fieldLabel.append(profileInput);
+    fields.append(fieldLabel);
+  }
   const actions = el('div', 'customer-actions');
   const saveBtn = el('button', 'btn btn-small btn-primary', 'Guardar');
   saveBtn.type = 'button';
   const cancelBtn = el('button', 'btn btn-small', 'Cancelar');
   cancelBtn.type = 'button';
-  saveBtn.addEventListener('click', () => commitCustomerEdit(input.value, saveBtn, cancelBtn));
+  saveBtn.addEventListener('click', () => commitCustomerEdit({
+    name: input.value, phone: profileInputs.phone.value, email: profileInputs.email.value,
+    address: profileInputs.address.value, notes: profileInputs.notes.value,
+  }, saveBtn, cancelBtn));
   cancelBtn.addEventListener('click', cancelCustomerEdit);
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault();
-      commitCustomerEdit(input.value, saveBtn, cancelBtn);
+      commitCustomerEdit({
+        name: input.value, phone: profileInputs.phone.value, email: profileInputs.email.value,
+        address: profileInputs.address.value, notes: profileInputs.notes.value,
+      }, saveBtn, cancelBtn);
     } else if (event.key === 'Escape') {
       event.preventDefault();
       cancelCustomerEdit();
     }
   });
   actions.append(saveBtn, cancelBtn);
-  item.append(input, actions);
+  item.append(input, fields, actions);
   return item;
 }
 
@@ -2001,15 +2140,36 @@ function cancelCustomerEdit() {
   renderCustomersList();
 }
 
-async function commitCustomerEdit(rawName, saveBtn, cancelBtn) {
+async function commitCustomerEdit(rawInputs, saveBtn, cancelBtn) {
   const oldName = state.customerEditName;
   if (typeof oldName !== 'string') return;
-  const newName = String(rawName ?? '').trim();
+  const inputs = rawInputs && typeof rawInputs === 'object' ? rawInputs : { name: rawInputs };
+  const newName = String(inputs.name ?? '').trim();
   if (!newName || newName.length > 100) {
     showCustomerStatus('Escribí un nombre de hasta 100 caracteres.', 'failure');
     return;
   }
-  if (newName === oldName) {
+  const validated = normalizeClientProfile({
+    phone: inputs.phone, email: inputs.email, address: inputs.address, notes: inputs.notes,
+  });
+  if (!validated.ok) {
+    showCustomerStatus(validated.reason, 'failure');
+    return;
+  }
+  // Solo se envían campos no vacíos; un campo se envía vacío únicamente si el
+  // caché local ya tenía valor (borrado explícito), para no limpiar en el
+  // servidor un perfil que este dispositivo no conoce.
+  const cached = getCustomerProfile(oldName) || {};
+  const profileToSend = {};
+  let profileChanged = false;
+  for (const field of ['phone', 'email', 'address', 'notes']) {
+    const value = validated.profile[field];
+    const cachedValue = typeof cached[field] === 'string' ? cached[field] : '';
+    if (value !== cachedValue) profileChanged = true;
+    if (value || cachedValue) profileToSend[field] = value;
+  }
+  if (newName === oldName && !profileChanged) {
+    // Sin cambios de nombre ni de perfil: cerrar la edición sin pedir nada.
     state.customerEditName = null;
     renderCustomersList();
     return;
@@ -2017,7 +2177,7 @@ async function commitCustomerEdit(rawName, saveBtn, cancelBtn) {
   saveBtn.disabled = true;
   cancelBtn.disabled = true;
   try {
-    const res = await Api.putClient(oldName, newName);
+    const res = await Api.putClient(oldName, newName, profileToSend);
     if (!res.ok) {
       if (res.networkError) {
         showCustomerStatus('Necesitás conexión para editar clientes. Probá de nuevo cuando haya internet.', 'failure');
@@ -2029,13 +2189,18 @@ async function commitCustomerEdit(rawName, saveBtn, cancelBtn) {
         state.clients = S.loadClients();
         renderCustomersList();
         showCustomerStatus('Ese cliente ya no estaba en la lista; lo quité de este dispositivo.', 'failure');
+        S.forgetClientProfile(oldName);
       } else {
         showCustomerStatus(res.error?.message || 'No se pudo renombrar el cliente.', 'failure');
       }
       return;
     }
-    S.renameClient(oldName, res.data?.name || newName);
+    const finalName = res.data?.name || newName;
+    S.renameClient(oldName, finalName);
+    S.renameClientProfile(oldName, finalName);
+    S.rememberClientProfile({ name: finalName, ...profileToSend });
     state.customerEditName = null;
+    state.clientProfiles = S.loadClientProfiles();
     state.clients = S.loadClients();
     renderCustomersList();
     showCustomerStatus('Cliente actualizado.', 'success');
@@ -2064,13 +2229,16 @@ async function deleteCustomer(name, deleteBtn, editBtn) {
         state.clients = S.loadClients();
         renderCustomersList();
         showCustomerStatus('Ese cliente ya no estaba en la lista; lo quité de este dispositivo.', 'failure');
+        S.forgetClientProfile(name);
       } else {
         showCustomerStatus(res.error?.message || 'No se pudo borrar el cliente.', 'failure');
       }
       return;
     }
     S.forgetClient(name);
+    S.forgetClientProfile(name);
     if (state.customerEditName === name) state.customerEditName = null;
+    state.clientProfiles = S.loadClientProfiles();
     state.clients = S.loadClients();
     renderCustomersList();
     showCustomerStatus('Cliente borrado.', 'success');
@@ -2090,26 +2258,122 @@ async function createCustomer(event) {
     showCustomerStatus('Escribí un nombre de hasta 100 caracteres.', 'failure');
     return;
   }
+  const validated = normalizeClientProfile({
+    phone: $('customerPhoneInput').value,
+    email: $('customerEmailInput').value,
+    address: $('customerAddressInput').value,
+    notes: $('customerNotesInput').value,
+  });
+  if (!validated.ok) {
+    showCustomerStatus(validated.reason, 'failure');
+    return;
+  }
+  const profile = validated.profile;
   const button = $('createCustomerBtn');
   button.disabled = true;
   try {
-    const res = await Api.postClient(name);
+    const res = await Api.postClient(name, profile);
     if (!res.ok && !res.networkError) {
       showCustomerStatus(res.error?.message || 'No se pudo guardar el cliente.', 'failure');
       return;
     }
-    S.rememberClient(res.ok ? res.data?.name || name : name);
+    const savedName = res.ok ? res.data?.name || name : name;
+    S.rememberClient(savedName);
+    S.rememberClientProfile({ name: savedName, ...profile });
+    if (res.networkError) S.queuePendingClient({ name: savedName, ...profile });
+    state.clientProfiles = S.loadClientProfiles();
     state.clients = S.loadClients();
     $('customerNameInput').value = '';
+    $('customerPhoneInput').value = '';
+    $('customerEmailInput').value = '';
+    $('customerAddressInput').value = '';
+    $('customerNotesInput').value = '';
     $('customerSearchInput').value = '';
     renderCustomersList();
-    showCustomerStatus(res.ok ? 'Cliente guardado.' : 'Cliente guardado solo en este dispositivo. Volvé a guardarlo cuando tengas conexión para compartirlo.', 'success');
+    showCustomerStatus(res.ok ? 'Cliente guardado.' : 'Cliente guardado en este dispositivo. Se sincronizará automáticamente cuando haya conexión.', 'success');
     if (res.ok) loadClientsList();
   } catch {
     showCustomerStatus('No se pudo guardar el cliente.', 'failure');
   } finally {
     button.disabled = false;
   }
+}
+
+// ---------------- Historial de ventas por cliente ----------------
+
+let clientHistoryRequest = 0;
+
+function showClientHistoryStatus(message, type = 'saving') {
+  const node = $('clientHistoryStatus');
+  node.hidden = !message;
+  node.className = `status-text ${type}`;
+  node.textContent = message || '';
+}
+
+function renderClientHistoryProfile(name) {
+  const profile = getCustomerProfile(name) || {};
+  const parts = [];
+  if (typeof profile.phone === 'string' && profile.phone) parts.push(`Teléfono: ${profile.phone}`);
+  if (typeof profile.email === 'string' && profile.email) parts.push(`Correo: ${profile.email}`);
+  if (typeof profile.address === 'string' && profile.address) parts.push(`Dirección: ${profile.address}`);
+  if (typeof profile.notes === 'string' && profile.notes) parts.push(`Notas: ${profile.notes}`);
+  $('clientHistoryProfile').textContent = parts.join(' · ') || 'Sin datos de contacto guardados para este cliente.';
+}
+
+function renderClientHistorySales(sales) {
+  const list = $('clientHistoryList');
+  list.replaceChildren();
+  const frag = document.createDocumentFragment();
+  for (const sale of sales) {
+    const button = el('button', 'local-sale-button');
+    button.type = 'button';
+    const date = sale.serverTs ? new Date(sale.serverTs).toLocaleString('es') : '';
+    button.append(
+      el('span', 'local-sale-title', `Folio ${sale.folio}`),
+      el('span', 'local-sale-meta', sale.status === 'voided' ? `${date} · Anulada` : date),
+      el('span', 'local-sale-total', D.formatUSD(sale.totalCents)),
+    );
+    for (const item of Array.isArray(sale.items) ? sale.items : []) {
+      button.append(el('span', 'client-history-item',
+        `${item.productName} · Talla ${item.size} · ${item.quantity} × ${D.formatUSD(item.unitPriceCents)}`));
+    }
+    // Detalle completo en solo lectura (compartir/reimprimir incluidos).
+    button.addEventListener('click', () => openSaleDetail(sale, { readOnly: true }));
+    frag.append(button);
+  }
+  list.append(frag);
+}
+
+async function loadClientHistory(name) {
+  const request = ++clientHistoryRequest;
+  const isCurrent = () => request === clientHistoryRequest && $('clientHistoryDialog').open;
+  const result = await readSellerSale((token) => Api.fetchClientSales(name, token), isCurrent);
+  if (!isCurrent()) return;
+  if (!result.ok) {
+    showClientHistoryStatus(result.networkError
+      ? 'Sin conexión al servidor. Conéctate para consultar el historial de este cliente.'
+      : result.error?.message || 'No se pudo cargar el historial del cliente.', 'failure');
+    return;
+  }
+  const sales = Array.isArray(result.data?.sales) ? result.data.sales : [];
+  if (!sales.length) {
+    $('clientHistoryList').replaceChildren();
+    showClientHistoryStatus(`${name.trim()} todavía no tiene ventas registradas.`);
+    return;
+  }
+  showClientHistoryStatus(null);
+  // El servidor devuelve las ventas en folio DESC (más recientes primero).
+  renderClientHistorySales(sales);
+}
+
+async function openClientHistory(name) {
+  if (typeof name !== 'string' || !name.trim()) return;
+  $('clientHistoryTitle').textContent = `Historial de ${name.trim()}`;
+  renderClientHistoryProfile(name);
+  $('clientHistoryList').replaceChildren();
+  showClientHistoryStatus('Cargando ventas…');
+  $('clientHistoryDialog').showModal();
+  await loadClientHistory(name);
 }
 
 function showCustomerStatus(message, type) {
@@ -2389,6 +2653,11 @@ async function init() {
   $('pricesBtn').addEventListener('click', openPricesDialog);
   $('pricesFilter').addEventListener('change', renderPricesList);
   $('closePricesBtn').addEventListener('click', () => $('pricesDialog').close());
+  $('closePricesXBtn').addEventListener('click', () => $('pricesDialog').close());
+
+  // Historial de ventas por cliente
+  $('closeClientHistoryXBtn').addEventListener('click', () => $('clientHistoryDialog').close());
+  $('closeClientHistoryBtn').addEventListener('click', () => $('clientHistoryDialog').close());
 
   // Admin
   $('adminLink').addEventListener('click', showAdminLogin);
@@ -2556,7 +2825,7 @@ async function renderAppVersion() {
     const res = await Api.fetchHealth();
     if (res.ok) serverVersion = res.data.version || '';
   } catch { /* sin conexión */ }
-  const swVersion = 'v29';
+  const swVersion = 'v30';
   const parts = [];
   if (serverVersion) parts.push(`v${serverVersion}`);
   parts.push(`cache ${swVersion}`);

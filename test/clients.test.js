@@ -12,6 +12,7 @@ import { createApp } from '../server/app.js';
 import { openDb } from '../server/db.js';
 import { loadSeed } from '../server/catalog.js';
 import { replaceCatalog } from '../server/store.js';
+import { upsertClient, listClientProfiles } from '../server/store.js';
 import { hashPassword } from '../server/auth.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -181,6 +182,25 @@ test('base nueva arranca directamente en v4', () => {
   for (const column of ['phone', 'email', 'address', 'notes', 'updated_at']) {
     assert.ok(cols.includes(column), `clients.${column} existe en esquema nuevo`);
   }
+});
+
+test('el perfil del cliente persiste al cerrar y reabrir la base (reinicio/despliegue)', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cm-clients-reopen-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'sales.db');
+  const first = openDb(file);
+  upsertClient(first, { name: 'Ana Persistente', phone: '555-0101', email: 'ana@example.com', address: 'Calle 7', notes: 'frecuente' });
+  first.close();
+
+  const reopened = openDb(file);
+  assert.equal(reopened.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '4');
+  const [profile] = listClientProfiles(reopened, 10);
+  assert.equal(profile.name, 'Ana Persistente');
+  assert.equal(profile.phone, '555-0101');
+  assert.equal(profile.email, 'ana@example.com');
+  assert.equal(profile.address, 'Calle 7');
+  assert.equal(profile.notes, 'frecuente');
+  reopened.close();
 });
 
 // ---------- Perfiles: crear / leer / editar / limpiar / validar ----------

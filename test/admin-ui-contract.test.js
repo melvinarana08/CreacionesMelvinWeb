@@ -82,12 +82,24 @@ test('customers view creates names through public API and local cache without al
   for (const id of ['customersView', 'createCustomerForm', 'customerNameInput', 'customerCreateStatus', 'customerSearchInput', 'customersList']) {
     assert.ok(html.includes(`id="${id}"`), `missing customer view ${id}`);
   }
-  assert.match(app, /Api\.postClient\(name\)/);
-  assert.match(app, /S\.rememberClient\(res\.ok/);
-  assert.match(app, /Api\.fetchClients\(\)/);
-  assert.match(app, /filterCustomerSuggestions\(state\.clients, query\)/);
+  assert.match(app, /Api\.postClient\(name, profile\)/);
+  assert.match(app, /S\.rememberClient\(savedName\)/);
+  assert.match(app, /S\.rememberClientProfile\(\{ name: savedName/);
+  assert.match(app, /Api\.fetchClientProfiles\(\)/);
+  assert.match(app, /filterCustomerSuggestions\(state\.clients, query/);
   assert.match(html, /id="clientInput"[^>]*type="text"/);
-  assert.doesNotMatch(html, /id="customerPhoneInput"|id="customerAddressInput"/);
+  // Perfil opcional del cliente: campos etiquetados con IDs únicos y longitudes acotadas
+  const storageSource = readFileSync(path.join(ROOT, 'public', 'storage.js'), 'utf8');
+  for (const [id, max] of [['customerPhoneInput', 40], ['customerEmailInput', 120], ['customerAddressInput', 200], ['customerNotesInput', 500]]) {
+    const tag = html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))?.[0] || '';
+    assert.ok(tag, `falta el campo de perfil ${id}`);
+    assert.match(tag, new RegExp(`maxlength="${max}"`));
+    assert.ok(html.includes(`for="${id}"`), `falta la etiqueta de ${id}`);
+    assert.doesNotMatch(tag, /required/);
+  }
+  // El cliente creado sin conexión se encola y se sincroniza al volver
+  assert.match(storageSource, /export function queuePendingClient\(profile\)/);
+  assert.match(app, /S\.queuePendingClient\(/);
 });
 
 test('customers view edits and deletes directory entries with accessible names and confirmed delete', () => {
@@ -97,7 +109,7 @@ test('customers view edits and deletes directory entries with accessible names a
   const css = readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
 
   // Data layer
-  assert.match(api, /export const putClient = \(from, to\) => apiFetch\('\/api\/clients', \{ method: 'PUT', body: \{ from, to \} \}\)/);
+  assert.match(api, /export const putClient = \(from, to, profile = \{\}\) =>\s*apiFetch\('\/api\/clients', \{ method: 'PUT', body: \{ from, to, \.\.\.profile \} \}\)/);
   assert.match(api, /export const deleteClient = \(name\) => apiFetch\(`\/api\/clients\?name=\$\{encodeURIComponent\(name\)\}`, \{ method: 'DELETE' \}\)/);
   assert.match(storage, /export function forgetClient\(name\)/);
   assert.match(storage, /export function renameClient\(oldName, newName\)/);
@@ -118,8 +130,9 @@ test('customers view edits and deletes directory entries with accessible names a
   assert.match(app, /input\.focus\(\)/);
 
   // Save: server-confirmed only, then local rename
-  assert.match(app, /Api\.putClient\(oldName, newName\)/);
+  assert.match(app, /Api\.putClient\(oldName, newName/);
   assert.match(app, /S\.renameClient\(oldName/);
+  assert.match(app, /S\.renameClientProfile\(oldName/);
   assert.match(app, /success.*Cliente actualizado\.|"Cliente actualizado\."|'Cliente actualizado\.'/);
   assert.match(app, /duplicado, borrá ese cliente en vez de renombrar/);
   assert.match(app, /Necesitás conexión para editar clientes/);
@@ -127,7 +140,7 @@ test('customers view edits and deletes directory entries with accessible names a
   // 404: server confirms the customer is absent, so the stale local entry is dropped
   assert.match(
     app,
-    /res\.status === 404\) \{\s*S\.forgetClient\(oldName\);\s*state\.customerEditName = null;\s*state\.clients = S\.loadClients\(\);\s*renderCustomersList\(\);\s*showCustomerStatus\('Ese cliente ya no estaba en la lista; lo quité de este dispositivo\.', 'failure'\)/
+    /res\.status === 404\) \{\s*S\.forgetClient\(oldName\);\s*state\.customerEditName = null;\s*state\.clients = S\.loadClients\(\);\s*renderCustomersList\(\);\s*showCustomerStatus\('Ese cliente ya no estaba en la lista; lo quité de este dispositivo\.', 'failure'\);\s*S\.forgetClientProfile\(oldName\)/
   );
 
   // Delete: explicit confirmation that sales keep the name, server-first, then local forget
@@ -138,7 +151,7 @@ test('customers view edits and deletes directory entries with accessible names a
   // 404 on delete: same honest cleanup, no ghost name left in cm_clients
   assert.match(
     app,
-    /res\.status === 404\) \{\s*S\.forgetClient\(name\);\s*if \(state\.customerEditName === name\) state\.customerEditName = null;\s*state\.clients = S\.loadClients\(\);\s*renderCustomersList\(\);\s*showCustomerStatus\('Ese cliente ya no estaba en la lista; lo quité de este dispositivo\.', 'failure'\)/
+    /res\.status === 404\) \{\s*S\.forgetClient\(name\);\s*if \(state\.customerEditName === name\) state\.customerEditName = null;\s*state\.clients = S\.loadClients\(\);\s*renderCustomersList\(\);\s*showCustomerStatus\('Ese cliente ya no estaba en la lista; lo quité de este dispositivo\.', 'failure'\);\s*S\.forgetClientProfile\(name\)/
   );
 
   // In-flight buttons disabled inside try, re-enabled in finally
@@ -189,6 +202,35 @@ test('consultar precios se distingue visualmente de los botones de productos', (
   assert.match(html, /id="pricesBtn"[^>]*class="[^"]*btn-price-lookup[^"]*"[^>]*>[\s\S]*Consultar precios/i);
   assert.match(css, /\.btn-price-lookup\s*\{/);
   assert.match(css, /\.btn-price-lookup[^}]*border-radius:\s*(?!999px)/s);
+});
+
+test('consultar precios se cierra con una X visible en la cabecera sin desplazarse y mantiene pie fijo', () => {
+  const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  for (const id of ['closePricesXBtn', 'closePricesBtn', 'pricesFilter', 'pricesList']) {
+    assert.ok(html.includes(`id="${id}"`), `falta ${id}`);
+  }
+  const dialog = html.match(/<dialog id="pricesDialog"[\s\S]*?<\/dialog>/)?.[0] || '';
+  const xTag = dialog.match(/<button[^>]*id="closePricesXBtn"[^>]*>[\s\S]*?<\/button>/)?.[0] || '';
+  assert.match(xTag, /class="dialog-close-btn"/);
+  assert.match(xTag, /aria-label="Cerrar consulta de precios"/);
+  assert.ok(xTag.includes('✕'), 'la X debe usar el glifo ✕');
+  // Cabecera fija (con X) + contenido desplazable + pie con Cerrar siempre visible
+  assert.match(dialog, /class="dialog-frame"/);
+  assert.match(dialog, /class="dialog-scroll"/);
+  const xAt = dialog.indexOf('id="closePricesXBtn"');
+  const listAt = dialog.indexOf('id="pricesList"');
+  const footerAt = dialog.indexOf('id="closePricesBtn"');
+  assert.ok(xAt >= 0 && xAt < listAt && listAt < footerAt, 'la X va en la cabecera y el pie Cerrar queda después de la lista');
+  assert.match(css, /\.dialog-frame\s*\{[^}]*flex-direction:\s*column/s);
+  assert.match(css, /\.dialog-scroll\s*\{[^}]*overflow-y:\s*auto/s);
+  assert.match(css, /\.dialog-close-btn\s*\{[^}]*min-height:\s*44px/s);
+  // El diálogo se muestra de inmediato con el catálogo cacheado; la red refresca después
+  const openAt = app.indexOf('function openPricesDialog()');
+  const showModalAt = app.indexOf("$('pricesDialog').showModal()", openAt);
+  const fetchAt = app.indexOf('Api.fetchCatalog()', openAt);
+  assert.ok(openAt >= 0 && showModalAt > openAt && fetchAt > showModalAt, 'showModal debe ejecutarse antes de consultar la red');
+  assert.match(app, /closePricesXBtn'\)\.addEventListener\('click'/);
+  assert.match(app, /closePricesBtn'\)\.addEventListener\('click'/);
 });
 
 test('el comprobante tiene botón de impresión térmica Bluetooth', () => {
@@ -261,23 +303,23 @@ test('barra móvil y layout tablet usan columnas seguras sin solaparse en paisaj
   assert.match(css, /\.qty-btn\s*\{[\s\S]*min-width:\s*48px/);
 });
 
-test('service worker y app están alineados en caché v29 y precargan el shell cambiado', () => {
+test('service worker y app están alineados en caché v30 y precargan el shell cambiado', () => {
   const sw = readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
-  assert.match(sw, /cm-sales-v29/);
-  assert.doesNotMatch(sw, /cm-sales-v28/);
+  assert.match(sw, /cm-sales-v30/);
+  assert.doesNotMatch(sw, /cm-sales-v29/);
   assert.match(sw, /keys\.filter\(\(k\) => k !== CACHE\).*caches\.delete\(k\)/);
-  for (const asset of ['/', '/index.html', '/styles.css', '/app.js?v=29', '/domain.js?v=29']) {
+  for (const asset of ['/', '/index.html', '/styles.css', '/app.js?v=30', '/domain.js?v=30']) {
     assert.ok(sw.includes(`'${asset}'`), `falta ${asset} en la precarga`);
   }
-  assert.ok(html.includes('src="/app.js?v=29"'));
-  assert.ok(app.includes("from './domain.js?v=29'"));
+  assert.ok(html.includes('src="/app.js?v=30"'));
+  assert.ok(app.includes("from './domain.js?v=30'"));
   assert.match(sw, /new Request\(url, \{ cache: 'reload' \}\)/);
   assert.match(sw, /'\/ui-interactions\.js'/);
   assert.match(sw, /'\/receipt-image\.js'/);
   assert.match(sw, /'\/corbata\.js'/);
-  assert.match(app, /swVersion = 'v29'/);
-  assert.doesNotMatch(app, /swVersion = 'v28'/);
+  assert.match(app, /swVersion = 'v30'/);
+  assert.doesNotMatch(app, /swVersion = 'v29'/);
   assert.match(app, /from '\.\/ui-interactions\.js'/);
   assert.match(app, /from '\.\/receipt-image\.js'/);
 });

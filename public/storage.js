@@ -345,3 +345,160 @@ export function rememberClient(name) {
   list.unshift(clean);
   saveClients(list);
 }
+
+// ---------- Perfiles de cliente (cm_client_profiles) ----------
+
+const LS_CLIENT_PROFILES = 'cm_client_profiles';
+const CLIENT_PROFILE_FIELDS = ['phone', 'email', 'address', 'notes'];
+const CLIENT_PROFILE_LIMITS = { phone: 40, email: 120, address: 200, notes: 500 };
+const CLIENT_PROFILE_META = ['id', 'createdAt', 'lastUsedAt', 'updatedAt'];
+
+/** Clave de identidad case-insensitive (igual criterio que el directorio). */
+function sameClientKey(a, b) {
+  return a.toLocaleLowerCase('es') === b.toLocaleLowerCase('es');
+}
+
+/** Entrada completa y segura: solo {name, phone, email, address, notes} + metadatos simples. */
+function sanitizeClientProfileEntry(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const name = typeof input.name === 'string' ? input.name.trim() : '';
+  if (!name || name.length > 100) return null;
+  const entry = { name };
+  for (const field of CLIENT_PROFILE_FIELDS) {
+    const value = input[field];
+    entry[field] = typeof value === 'string' ? value.trim().slice(0, CLIENT_PROFILE_LIMITS[field]) : '';
+  }
+  for (const meta of CLIENT_PROFILE_META) {
+    const value = input[meta];
+    if (typeof value === 'string' && value.length <= 100) entry[meta] = value;
+    else if (typeof value === 'number' && Number.isFinite(value)) entry[meta] = value;
+  }
+  return entry;
+}
+
+/** Caché local de perfiles; tolera JSON malformado y entradas inválidas. */
+export function loadClientProfiles() {
+  try {
+    const raw = localStorage.getItem(LS_CLIENT_PROFILES);
+    const list = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of list.map(sanitizeClientProfileEntry)) {
+      if (!item) continue;
+      const key = item.name.toLocaleLowerCase('es');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+      if (out.length >= 100) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function saveClientProfiles(list) {
+  if (!Array.isArray(list)) return;
+  localStorage.setItem(LS_CLIENT_PROFILES, JSON.stringify(list.map(sanitizeClientProfileEntry).filter(Boolean).slice(0, 100)));
+}
+
+/**
+ * Upsert case-insensitive por nombre: recorta los campos y conserva los que no
+ * llegan en esta llamada (p. ej. tras una edición que solo cambia el nombre).
+ */
+export function rememberClientProfile(profile) {
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return false;
+  const entry = sanitizeClientProfileEntry(profile);
+  if (!entry) return false;
+  const provided = {};
+  for (const field of ['name', ...CLIENT_PROFILE_FIELDS, ...CLIENT_PROFILE_META]) {
+    if (Object.hasOwn(profile, field)) provided[field] = entry[field];
+  }
+  const list = loadClientProfiles();
+  const index = list.findIndex((p) => sameClientKey(p.name, entry.name));
+  if (index === -1) list.unshift({ phone: '', email: '', address: '', notes: '', ...provided });
+  else list[index] = { ...list[index], ...provided };
+  saveClientProfiles(list);
+  return true;
+}
+
+export function forgetClientProfile(name) {
+  if (typeof name !== 'string') return false;
+  const clean = name.trim();
+  if (!clean) return false;
+  const list = loadClientProfiles();
+  const next = list.filter((p) => !sameClientKey(p.name, clean));
+  if (next.length === list.length) return false;
+  saveClientProfiles(next);
+  return true;
+}
+
+/**
+ * Renombra un perfil en su misma posición (case-insensitive). Si el nombre
+ * destino ya existe, el existente sobrevive en su posición (igual criterio que
+ * renameClient) y el duplicado se elimina.
+ */
+export function renameClientProfile(oldName, newName) {
+  if (typeof oldName !== 'string' || typeof newName !== 'string') return false;
+  const oldClean = oldName.trim();
+  const newClean = newName.trim();
+  if (!oldClean || !newClean) return false;
+  const list = loadClientProfiles();
+  const index = list.findIndex((p) => sameClientKey(p.name, oldClean));
+  if (index === -1) return false;
+  const mergeTarget = list.findIndex((p, i) => i !== index && sameClientKey(p.name, newClean));
+  let next;
+  if (mergeTarget !== -1) {
+    next = list.filter((_, i) => i !== index);
+    const adjusted = mergeTarget > index ? mergeTarget - 1 : mergeTarget;
+    next[adjusted] = { ...next[adjusted], name: newClean };
+  } else {
+    next = list.slice();
+    next[index] = { ...list[index], name: newClean };
+  }
+  saveClientProfiles(next);
+  return true;
+}
+
+// ---------- Bandeja de clientes creados sin conexión (cm_pending_clients) ----------
+
+const LS_PENDING_CLIENTS = 'cm_pending_clients';
+const MAX_PENDING_CLIENTS = 50;
+
+function savePendingClientList(list) {
+  localStorage.setItem(LS_PENDING_CLIENTS, JSON.stringify(list.slice(0, MAX_PENDING_CLIENTS)));
+}
+
+/** Cola acotada de clientes creados sin conexión; deduplica por nombre. */
+export function queuePendingClient(profile) {
+  const entry = sanitizeClientProfileEntry(profile);
+  if (!entry) return false;
+  const list = listPendingClients();
+  const next = list.filter((p) => !sameClientKey(p.name, entry.name));
+  next.unshift(entry);
+  savePendingClientList(next);
+  return true;
+}
+
+export function listPendingClients() {
+  try {
+    const raw = localStorage.getItem(LS_PENDING_CLIENTS);
+    const list = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) return [];
+    return list.map(sanitizeClientProfileEntry).filter(Boolean).slice(0, MAX_PENDING_CLIENTS);
+  } catch {
+    return [];
+  }
+}
+
+export function removePendingClient(name) {
+  if (typeof name !== 'string') return false;
+  const clean = name.trim();
+  if (!clean) return false;
+  const list = listPendingClients();
+  const next = list.filter((p) => !sameClientKey(p.name, clean));
+  if (next.length === list.length) return false;
+  savePendingClientList(next);
+  return true;
+}

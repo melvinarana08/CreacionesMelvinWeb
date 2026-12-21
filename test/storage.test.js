@@ -174,3 +174,125 @@ test('renameClient ignora entrada inválida o nombres ausentes', () => {
   assert.equal(S.renameClient('No Existe', 'Nadie'), false);
   assert.deepEqual(S.loadClients(), ['Ana', 'Beto']);
 });
+
+// ---------- Perfiles de cliente (cm_client_profiles) ----------
+
+test('loadClientProfiles devuelve lista vacía sin caché, malformada o no-array', () => {
+  assert.deepEqual(S.loadClientProfiles(), []);
+  localStorage.setItem('cm_client_profiles', '{mal json');
+  assert.deepEqual(S.loadClientProfiles(), []);
+  localStorage.setItem('cm_client_profiles', JSON.stringify({ no: 'lista' }));
+  assert.deepEqual(S.loadClientProfiles(), []);
+});
+
+test('loadClientProfiles descarta entradas sin nombre válido y recorta longitudes', () => {
+  localStorage.setItem('cm_client_profiles', JSON.stringify([
+    { name: '  Ana  ', phone: ' 555 ', email: 'a@x.com', address: 'calle', notes: 'nota', id: 7 },
+    { phone: 'sin nombre' },
+    'texto suelto',
+    null,
+  ]));
+  assert.deepEqual(S.loadClientProfiles(), [
+    { name: 'Ana', phone: '555', email: 'a@x.com', address: 'calle', notes: 'nota', id: 7 },
+  ]);
+});
+
+test('saveClientProfiles rechaza no-arrays, sanea y deduplica sin distinguir mayúsculas', () => {
+  S.saveClientProfiles('no');
+  assert.deepEqual(S.loadClientProfiles(), []);
+  S.saveClientProfiles([
+    { name: 'Ana', phone: '1' },
+    { name: 'ana', phone: '2' },
+  ]);
+  assert.deepEqual(S.loadClientProfiles(), [{ name: 'Ana', phone: '1', email: '', address: '', notes: '' }]);
+});
+
+test('rememberClientProfile crea, actualiza por nombre sin distinguir mayúsculas y conserva campos no enviados', () => {
+  assert.equal(S.rememberClientProfile({ name: 'Ana', phone: '555' }), true);
+  assert.deepEqual(S.loadClientProfiles(), [{ name: 'Ana', phone: '555', email: '', address: '', notes: '' }]);
+  // Upsert case-insensitive: no duplica y conserva email ya guardado
+  assert.equal(S.rememberClientProfile({ name: '  ana ', email: ' a@x.com ' }), true);
+  assert.deepEqual(S.loadClientProfiles(), [
+    { name: 'ana', phone: '555', email: 'a@x.com', address: '', notes: '' },
+  ]);
+  assert.equal(S.rememberClientProfile({ phone: 'sin nombre' }), false);
+  assert.equal(S.rememberClientProfile(null), false);
+  assert.deepEqual(S.loadClientProfiles().length, 1);
+});
+
+test('rememberClientProfile recorta los campos a sus límites máximos', () => {
+  S.rememberClientProfile({
+    name: 'Ana',
+    phone: 'p'.repeat(60),
+    email: 'e'.repeat(200),
+    address: 'd'.repeat(300),
+    notes: 'n'.repeat(600),
+  });
+  const [profile] = S.loadClientProfiles();
+  assert.equal(profile.phone.length, 40);
+  assert.equal(profile.email.length, 120);
+  assert.equal(profile.address.length, 200);
+  assert.equal(profile.notes.length, 500);
+});
+
+test('forgetClientProfile elimina sin distinguir mayúsculas y devuelve false si no existe', () => {
+  S.rememberClientProfile({ name: 'Ana López', phone: '555' });
+  assert.equal(S.forgetClientProfile('  ana lópez '), true);
+  assert.deepEqual(S.loadClientProfiles(), []);
+  assert.equal(S.forgetClientProfile('Ana'), false);
+  assert.equal(S.forgetClientProfile(''), false);
+  assert.equal(S.forgetClientProfile(null), false);
+});
+
+test('renameClientProfile renombra en su posición, sin distinguir mayúsculas, y fusiona duplicados', () => {
+  S.rememberClientProfile({ name: 'Ana', phone: '1', notes: 'nota' });
+  S.rememberClientProfile({ name: 'Beto', phone: '2' });
+  assert.equal(S.renameClientProfile('beto', 'Roberto'), true);
+  assert.deepEqual(S.loadClientProfiles(), [
+    { name: 'Roberto', phone: '2', email: '', address: '', notes: '' },
+    { name: 'Ana', phone: '1', email: '', address: '', notes: 'nota' },
+  ]);
+  // Destino existente: se fusiona en el existente, en su propia posición
+  assert.equal(S.renameClientProfile('Roberto', 'ana'), true);
+  assert.deepEqual(S.loadClientProfiles(), [
+    { name: 'ana', phone: '1', email: '', address: '', notes: 'nota' },
+  ]);
+  assert.equal(S.renameClientProfile('nadie', 'Nadie'), false);
+  assert.equal(S.renameClientProfile('', 'Nadie'), false);
+  assert.equal(S.renameClientProfile(null, 'Nadie'), false);
+});
+
+// ---------- Bandeja de clientes sin sincronizar (cm_pending_clients) ----------
+
+test('queuePendingClient acumula, sanea y deduplica por nombre sin distinguir mayúsculas', () => {
+  assert.equal(S.queuePendingClient({ name: 'Ana', phone: '555' }), true);
+  assert.equal(S.queuePendingClient({ name: '  ana  ', phone: '666' }), true);
+  assert.deepEqual(S.listPendingClients(), [{ name: 'ana', phone: '666', email: '', address: '', notes: '' }]);
+  assert.equal(S.queuePendingClient({ phone: 'sin nombre' }), false);
+  assert.equal(S.queuePendingClient(null), false);
+  assert.equal(S.listPendingClients().length, 1);
+});
+
+test('removePendingClient elimina sin distinguir mayúsculas y devuelve false si no existe', () => {
+  S.queuePendingClient({ name: 'Ana', phone: '555' });
+  assert.equal(S.removePendingClient('  ana '), true);
+  assert.deepEqual(S.listPendingClients(), []);
+  assert.equal(S.removePendingClient('Ana'), false);
+  assert.equal(S.removePendingClient(''), false);
+});
+
+test('listPendingClients es resistente a JSON malformado y entradas inválidas', () => {
+  localStorage.setItem('cm_pending_clients', '{mal json');
+  assert.deepEqual(S.listPendingClients(), []);
+  localStorage.setItem('cm_pending_clients', JSON.stringify([
+    { name: 'Ana', phone: '555' },
+    { roto: true },
+    'suelto',
+  ]));
+  assert.deepEqual(S.listPendingClients(), [{ name: 'Ana', phone: '555', email: '', address: '', notes: '' }]);
+});
+
+test('la bandeja de clientes pendientes está acotada', () => {
+  for (let i = 0; i < 80; i++) S.queuePendingClient({ name: `Cliente ${i}` });
+  assert.ok(S.listPendingClients().length <= 60, `cola acotada, tamaño ${S.listPendingClients().length}`);
+});

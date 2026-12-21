@@ -113,7 +113,11 @@ function boundedDistance(a, b, bound) {
 export function filterCustomerSuggestions(customers, query = '', limit = INLINE_CUSTOMER_LIMIT) {
   if (!Array.isArray(customers)) return [];
   const needle = normalizeCustomerName(String(query).trim());
-  const max = Number.isInteger(limit) && limit > 0 ? Math.min(limit, INLINE_CUSTOMER_LIMIT) : INLINE_CUSTOMER_LIMIT;
+  // Las sugerencias inline usan el límite por defecto (8); el directorio puede
+  // pedir explícitamente más resultados sin truncar su búsqueda a ocho filas.
+  const max = Number.isInteger(limit) && limit > 0
+    ? Math.min(limit, 500)
+    : Math.min(INLINE_CUSTOMER_LIMIT, 500);
   const seen = new Set();
   const matches = [];
   for (const value of customers) {
@@ -243,4 +247,49 @@ export async function performShare({ payload, file = null, filename = file?.name
   if (downloaded) return { status: 'downloaded-manual', downloaded: true };
   if (file && downloadError) return { status: 'manual', error: downloadError, downloaded: false };
   return { status: 'manual', downloaded: false };
+}
+
+// ---------- Perfiles de cliente (validación pura, sin DOM) ----------
+
+export const CLIENT_PROFILE_FIELDS = Object.freeze(['phone', 'email', 'address', 'notes']);
+export const CLIENT_PROFILE_MAX_LENGTHS = Object.freeze({ phone: 40, email: 120, address: 200, notes: 500 });
+
+/**
+ * Valida y normaliza el perfil opcional de un cliente: recorta espacios,
+ * tolera campos ausentes (opcionales) y rechaza valores que no son texto o que
+ * exceden el máximo del servidor (schema v4). Devuelve
+ * `{ ok: true, profile: { phone, email, address, notes } }` o `{ ok: false, reason }`.
+ */
+export function normalizeClientProfile(input) {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, reason: 'Perfil de cliente inválido.' };
+  }
+  const profile = {};
+  for (const field of CLIENT_PROFILE_FIELDS) {
+    const value = input[field];
+    if (value === undefined || value === null) {
+      profile[field] = '';
+      continue;
+    }
+    if (typeof value !== 'string') {
+      return { ok: false, reason: `El campo ${field} del cliente debe ser texto.` };
+    }
+    const clean = value.trim();
+    const max = CLIENT_PROFILE_MAX_LENGTHS[field];
+    if (clean.length > max) {
+      return { ok: false, reason: `El campo ${field} del cliente no puede superar ${max} caracteres.` };
+    }
+    profile[field] = clean;
+  }
+  return { ok: true, profile };
+}
+
+/** Resumen legible (teléfono · correo · dirección) para filas y diálogos; '' si no hay datos. */
+export function formatClientProfileSummary(profile) {
+  if (!profile || typeof profile !== 'object') return '';
+  const parts = [];
+  if (typeof profile.phone === 'string' && profile.phone.trim()) parts.push(`Tel: ${profile.phone.trim()}`);
+  if (typeof profile.email === 'string' && profile.email.trim()) parts.push(profile.email.trim());
+  if (typeof profile.address === 'string' && profile.address.trim()) parts.push(profile.address.trim());
+  return parts.join(' · ');
 }

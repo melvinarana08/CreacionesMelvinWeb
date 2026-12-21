@@ -64,8 +64,14 @@ export const adminAudit = (csrf, limit = 100) =>
 
 // Clientes y Encargos
 export const fetchClients = () => apiFetch('/api/clients');
-export const postClient = (name) => apiFetch('/api/clients', { method: 'POST', body: { name } });
-export const putClient = (from, to) => apiFetch('/api/clients', { method: 'PUT', body: { from, to } });
+export const fetchClientProfiles = () => apiFetch('/api/clients/profiles');
+export const fetchClientSales = (name, sellerToken, limit = 200) =>
+  apiFetch(`/api/clients/sales?name=${encodeURIComponent(name)}&limit=${limit}`, { sellerToken });
+// El nombre manda: va al final para que un `profile.name` no lo pise.
+export const postClient = (name, profile = {}) =>
+  apiFetch('/api/clients', { method: 'POST', body: { ...profile, name } });
+export const putClient = (from, to, profile = {}) =>
+  apiFetch('/api/clients', { method: 'PUT', body: { from, to, ...profile } });
 export const deleteClient = (name) => apiFetch(`/api/clients?name=${encodeURIComponent(name)}`, { method: 'DELETE' });
 
 export const fetchEncargos = (sellerToken, status = 'pending') =>

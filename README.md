@@ -36,6 +36,21 @@ Aplicación web móvil (PWA offline-first) para registrar ventas de ropa por tal
   al teclado, se anuncia el nombre y la vista baja hasta Finalizar venta. `autocomplete="off"` y un nombre específico de venta reducen falsos
   avisos de credenciales en Chrome, pero sus heurísticas no se pueden controlar por completo.
   Si queda vacío o contiene solo espacios, la app pide confirmación antes de finalizar.
+- **Perfil del cliente:** en la vista Clientes se guarda cada cliente en el servidor
+  (SQLite, esquema v4 aditivo) con nombre, teléfono, correo, dirección y notas opcionales;
+  también persiste una copia en caché local (`cm_clients` + `cm_client_profiles`) para las
+  sugerencias sin conexión. Los clientes creados sin conexión entran en una bandeja local
+  acotada (`cm_pending_clients`) y se envían al servidor automáticamente al reconectar
+  (arranque, botón Sincronizar, regreso a la app o evento online). Las filas muestran el
+  resumen del perfil, la búsqueda también coincide por teléfono/correo/dirección/notas,
+  y cada cliente tiene acciones accesibles **Historial / Editar / Borrar** (borrar no toca
+  las ventas ni encargos ya registrados con ese nombre).
+- **Historial por cliente:** desde la vista Clientes, la acción Historial abre un diálogo
+  accesible (cabecera con X y pie Cerrar siempre visibles) con el perfil y las ventas
+  asignadas a ese nombre, de la más reciente a la más antigua, con folio, fecha, estado
+  (Anulada cuando corresponde), total y líneas de producto. Cada venta abre el detalle
+  completo en solo lectura. Requiere conexión al servidor y, si el servidor lo pide, el
+  token de vendedor (mismo prompt que el historial de ventas).
 - Descuento manual: no negativo y ≤ subtotal.
 - Comprobante sencillo al finalizar; **el carrito solo se limpia tras guardar localmente**.
   La app genera localmente un **PNG determinista** desde los datos de la venta (no captura
@@ -97,7 +112,9 @@ Aplicación web móvil (PWA offline-first) para registrar ventas de ropa por tal
 UUID idempotente, folio central secuencial, timestamps cliente y servidor, subtotal,
 descuento, total, cliente opcional, `deviceId`, estado (`active`/`voided`), y en anulaciones
 motivo y fecha. Las correcciones de ventas activas conservan revisiones y snapshots
-anteriores/posteriores en el historial administrativo (esquema SQLite v3).
+anteriores/posteriores en el historial administrativo (esquema SQLite v3; los clientes
+usan el esquema v4 aditivo con teléfono, correo, dirección, notas y `updated_at`, y todas
+las mutaciones de cliente quedan en `audit_log` sin valores de perfil).
 
 ---
 
@@ -284,6 +301,9 @@ CHANGELOG.md        Historial de cambios
 
 ## Próxima implementación prevista
 
+- Deuda del cliente, pagos/abonos con descuento de saldo y tickets de desglose de deuda
+  (el esquema y la auditoría ya son aditivos para ese siguiente paso; el saldo inicial
+  manual se definirá entonces).
 - Evaluar si hace falta búsqueda cross-device por folio. La opción actual prioriza privacidad
   y simplicidad operativa: reimpresión local por ventas recientes del mismo dispositivo, sin
   exponer un listado público de ventas.

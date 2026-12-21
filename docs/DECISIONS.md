@@ -272,3 +272,25 @@ conserva su configuración. IndexedDB y la sesión del navegador son independien
   `tmpfs /tmp`, volumen dedicado para `data/`, healthcheck HTTP, sin docker.sock.
 - **Por qué:** despliegue en servidor propio (gym-node-02) con riesgo de disponibilidad
   aceptado; minimizar el impacto si el contenedor se compromete.
+
+## 26. Perfiles de cliente en servidor (schema v4 aditivo), bandeja offline y auditoría (2026-12-21)
+- **Decisión:** los clientes viven en el servidor SQLite con migración aditiva v3→v4
+  (`clients`: phone, email, address, notes, updated_at) y se conservan en el directorio
+  local (`cm_clients` + caché `cm_client_profiles`) solo como sugerencias y consulta
+  offline. El alta envía `{ name, phone, email, address, notes }` y el servidor aplica SOLO
+  campos no vacíos sobre filas existentes (tocar un cliente nunca borra su perfil). Los
+  clientes creados sin conexión entran en una bandeja local acotada (`cm_pending_clients`,
+  máx. 50, dedupe por nombre) y se vacían automáticamente al reconectar: un 4xx definitivo
+  descarta la entrada (el perfil queda en caché local) y solo un fallo de red la conserva
+  para reintentar. Cada create/update/delete de cliente se registra en `audit_log` sin
+  valores de perfil. Los snapshots de venta (precio/talla cobrados y correcciones) siguen
+  siendo inmutables; renombrar o borrar un cliente no reescribe ventas ni encargos.
+- **Por qué:** la persistencia real entre despliegues y entre los dos orígenes (LAN/HTTPS)
+  depende de SQLite en el volumen persistente; antes solo se guardaban nombres y las
+  creaciones sin conexión quedaban únicamente en localStorage, sin reintento al reconectar.
+  La deuda y los pagos son un próximo release: mantener el esquema y la auditoría aditivos
+  permite incorporar saldo inicial manual y abonos después sin migrar datos; los tickets de
+  desglose de deuda también quedan postergados.
+- **Reversión:** la columna extra puede quedarse (es aditiva); volver a servir la UI v29
+  (`cm-sales-v29`) si hiciera falta. La bandeja y la caché de perfiles son claves nuevas de
+  localStorage que no afectan flujos previos.

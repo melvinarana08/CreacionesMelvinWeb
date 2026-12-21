@@ -6,6 +6,8 @@ import {
   clampQuantity,
   downloadFileWithObjectUrl,
   filterCustomerSuggestions,
+  formatClientProfileSummary,
+  normalizeClientProfile,
   performShare,
   runPendingSync,
   syncResultMessage,
@@ -194,6 +196,13 @@ test('saved customer suggestions rank exact, prefix, substring, then bounded typ
   assert.equal(filterCustomerSuggestions(Array(20).fill('Pedro').concat(['Ana']), '', 100).length, 2);
 });
 
+test('el directorio puede pedir más de ocho coincidencias sin truncar la búsqueda', () => {
+  const names = Array.from({ length: 12 }, (_, i) => `Cliente ${i + 1}`);
+  assert.equal(filterCustomerSuggestions(names, 'cliente').length, 8, 'las sugerencias inline conservan el límite de 8');
+  assert.equal(filterCustomerSuggestions(names, 'cliente', names.length).length, 12);
+  assert.deepEqual(filterCustomerSuggestions(names, 'cliente', names.length), names);
+});
+
 test('sugerencias solo se muestran durante interacción y con coincidencias', () => {
   assert.equal(shouldShowCustomerSuggestions({ engaged: true, matches: ['Ana'] }), true);
   assert.equal(shouldShowCustomerSuggestions({ engaged: false, matches: ['Ana'] }), false);
@@ -335,4 +344,38 @@ test('sin PNG conserva compartir texto y respaldo manual', async () => {
 
   const manual = await performShare({ payload: { title: 'Ticket', text: 'Texto' }, file: null, share: null, copy: null });
   assert.deepEqual(manual, { status: 'manual', downloaded: false });
+});
+
+// ---------- Perfiles de cliente: normalizeClientProfile / resumen ----------
+
+test('normalizeClientProfile recorta los campos y tolera campos ausentes', () => {
+  assert.deepEqual(
+    normalizeClientProfile({ phone: ' 555 ', email: ' a@x.com ', address: '  calle 1 ', notes: ' nota ' }),
+    { ok: true, profile: { phone: '555', email: 'a@x.com', address: 'calle 1', notes: 'nota' } },
+  );
+  assert.deepEqual(
+    normalizeClientProfile({}),
+    { ok: true, profile: { phone: '', email: '', address: '', notes: '' } },
+  );
+  assert.deepEqual(
+    formatClientProfileSummary({ name: 'Ana', phone: '555', email: 'a@x.com', address: 'calle 1', notes: 'x' }),
+    'Tel: 555 · a@x.com · calle 1',
+  );
+  assert.equal(formatClientProfileSummary({ name: 'Beto' }), '');
+  assert.equal(formatClientProfileSummary(null), '');
+});
+
+test('normalizeClientProfile rechaza valores que no son texto y exceden el máximo', () => {
+  assert.equal(normalizeClientProfile({ phone: 555 }).ok, false);
+  assert.equal(normalizeClientProfile({ notes: ['x'] }).ok, false);
+  assert.equal(normalizeClientProfile(null).ok, false);
+  assert.equal(normalizeClientProfile('texto').ok, false);
+  const tooLong = normalizeClientProfile({ address: 'a'.repeat(201) });
+  assert.equal(tooLong.ok, false);
+  assert.match(tooLong.reason, /200/);
+  const okLimit = normalizeClientProfile({ notes: 'n'.repeat(500) });
+  assert.equal(okLimit.ok, true);
+  const overLimit = normalizeClientProfile({ notes: 'n'.repeat(501) });
+  assert.equal(overLimit.ok, false);
+  assert.match(overLimit.reason, /500/);
 });
