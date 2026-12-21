@@ -1862,12 +1862,14 @@ async function flushPendingClients() {
   try {
     const pending = S.listPendingClients();
     if (!pending.length) return;
+    let processed = false;
     for (const profile of pending) {
       try {
         const res = await Api.postClient(profile.name, profile);
         const outcome = pendingClientSyncOutcome(res);
         if (outcome === 'synced' || outcome === 'discard') {
           S.removePendingClient(profile.name);
+          processed = true;
         } else {
           break; // sin conexión o error 5xx: la bandeja queda intacta para el próximo intento
         }
@@ -1875,20 +1877,22 @@ async function flushPendingClients() {
         break; // error inesperado de red: reintentar más tarde
       }
     }
+    if (!processed) return;
     state.clientProfiles = S.loadClientProfiles();
     state.clients = S.loadClients();
     renderClientState();
-    await loadClientsList();
+    // Refrescar solo perfiles (GET), nunca re-disparar syncAll ni la bandeja.
+    await refreshClientProfilesFromServer();
   } finally {
     flushingClients = false;
   }
 }
 
-async function loadClientsList() {
-  // Estado local inmediato: nunca se bloquea la UI esperando la red.
-  state.clientProfiles = S.loadClientProfiles();
-  state.clients = S.loadClients();
-  renderClientState();
+/**
+ * Consulta GET /api/clients/profiles y fusiona el resultado en caché/UI. No
+ * llama a syncAll ni a flushPendingClients: es una lectura sin efectos de cola.
+ */
+async function refreshClientProfilesFromServer() {
   try {
     const res = await Api.fetchClientProfiles();
     if (!res.ok || !Array.isArray(res.data?.clients)) return;
@@ -1920,6 +1924,14 @@ async function loadClientsList() {
   } catch {
     /* offline: se conserva el estado local */
   }
+}
+
+async function loadClientsList() {
+  // Estado local inmediato: nunca se bloquea la UI esperando la red.
+  state.clientProfiles = S.loadClientProfiles();
+  state.clients = S.loadClients();
+  renderClientState();
+  await refreshClientProfilesFromServer();
 }
 
 function openClientPicker() {

@@ -12,7 +12,8 @@ Todas las fechas en hora local del autor. Formato inspirado en [Keep a Changelog
   conexión que se sincronizan solos al reconectar (arranque, Sincronizar, `visibilitychange` y
   evento `online`); un 4xx definitivo descarta la entrada y la red/5xx la conserva para
   reintentar, mientras editar o borrar un pendiente actualiza/limpia la bandeja para no
-  resucitarlo.
+  resucitarlo. Un cierre de la bandeja refresca solo los perfiles con un GET directo
+  (`refreshClientProfilesFromServer`), sin volver a disparar `syncAll` ni `loadClientsList`.
 - La lista de clientes muestra el resumen del perfil (teléfono/correo/dirección), preserva el
   orden de recencia del servidor en la fusión (corrige el orden invertido al mezclar con el
   directorio local), agrega los clientes solo locales al final y la búsqueda también coincide

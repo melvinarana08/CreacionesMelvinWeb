@@ -77,17 +77,31 @@ test('loadClientsList une perfiles del servidor preservando su orden y deja loca
   assert.match(app, /async function loadClientsList\(\) \{[\s\S]{0,200}S\.loadClientProfiles\(\)/);
   assert.match(app, /Api\.fetchClientProfiles\(\)/);
   // El orden del servidor se conserva: no se re-agrega nombre por nombre con unshift
+  const flushAt = app.indexOf('async function flushPendingClients()');
+  const refreshAt = app.indexOf('async function refreshClientProfilesFromServer()');
   const loadAt = app.indexOf('async function loadClientsList()');
+  assert.ok(flushAt >= 0 && refreshAt > flushAt && loadAt > refreshAt, 'orden flush -> refresh perfiles -> loadClientsList');
+  const flushBody = app.slice(flushAt, refreshAt);
+  const refreshBody = app.slice(refreshAt, loadAt);
   const body = app.slice(loadAt, app.indexOf('\nfunction ', loadAt));
-  assert.doesNotMatch(body, /S\.rememberClient\(c\.name\)/, 'no debe revertir el orden del servidor con unshift');
-  assert.match(body, /saveClientProfiles/);
+  assert.doesNotMatch(refreshBody, /S\.rememberClient\(c\.name\)/, 'no debe revertir el orden del servidor con unshift');
+  assert.match(refreshBody, /saveClientProfiles/);
   // Sin red se conserva el estado local sin romper
-  assert.match(body, /catch/);
+  assert.match(refreshBody, /catch/);
+  assert.match(body, /refreshClientProfilesFromServer\(\)/);
   // La sincronización de clientes pendientes se dispara al conectar
   assert.match(app, /function flushPendingClients\(/);
   assert.match(app, /flushPendingClients\(\)/);
   assert.match(app, /Api\.postClient\(profile\.name, profile\)/);
   assert.match(app, /S\.removePendingClient\(/);
+  // R2-clients-sync-loop: sin ciclo flush -> loadClientsList -> syncAll/flush.
+  assert.match(flushBody, /if \(flushingClients\) return;/);
+  assert.doesNotMatch(flushBody, /loadClientsList\(|syncAll\(/);
+  assert.match(flushBody, /refreshClientProfilesFromServer\(\)/);
+  assert.match(flushBody, /if \(!processed\) return;/);
+  for (const part of [refreshBody, body]) {
+    assert.doesNotMatch(part, /flushPendingClients\(|syncAll\(/);
+  }
 });
 
 test('las filas de clientes muestran el perfil y exponen Historial/Editar/Borrar accesibles', () => {
