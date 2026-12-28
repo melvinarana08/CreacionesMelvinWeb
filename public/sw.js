@@ -1,14 +1,14 @@
 // sw.js — service worker offline-first (app shell en caché).
 // API: nunca se cachea (la cola local de IndexedDB cubre el offline).
-const CACHE = 'cm-sales-v30';
+const CACHE = 'cm-sales-v31';
 const PRECACHE = [
   '/',
   '/index.html',
   '/styles.css',
-  '/app.js?v=30',
+  '/app.js?v=31',
   '/ui-interactions.js',
   '/receipt-image.js',
-  '/domain.js?v=30',
+  '/domain.js?v=31',
   '/corbata.js',
   '/storage.js',
   '/api.js',
@@ -41,12 +41,14 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return; // API: red directa
 
   if (event.request.mode === 'navigate') {
-    // Network-first para el HTML: siempre intentar versión fresca
+    // Network-first para el HTML: siempre intentar versión fresca sin envenenar caché con 5xx/4xx
     event.respondWith(
       fetch(event.request)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(event.request, copy));
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(event.request, copy));
+          }
           return res;
         })
         .catch(() => caches.match(event.request).then((r) => r || caches.match('/')))

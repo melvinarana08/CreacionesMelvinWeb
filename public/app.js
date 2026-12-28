@@ -3,7 +3,7 @@
 // limpiar carrito → sincronizar con el servidor (idempotente por UUID).
 'use strict';
 
-import * as D from './domain.js?v=30';
+import * as D from './domain.js?v=31';
 import { isCorbata } from './corbata.js';
 import * as S from './storage.js';
 import * as Api from './api.js';
@@ -82,8 +82,11 @@ function iconEl(name) {
 
 function updateMobileCartBar() {
   const bar = $('mobileCartBar');
-  bar.hidden = $('saleView').hidden;
-  const showCart = !bar.hidden && state.cart.length > 0 && !state.finishBtnVisible;
+  const inSale = !$('saleView').hidden;
+  const showAdd = inSale && !$('sizePicker').hidden;
+  const showCart = inSale && state.cart.length > 0 && !state.finishBtnVisible;
+  bar.hidden = !showAdd && !showCart;
+  $('mobileAddLineBtn').hidden = !showAdd;
   $('mobileCartInfo').hidden = !showCart;
   $('mobileCartBtn').hidden = !showCart;
   if (showCart) {
@@ -93,6 +96,13 @@ function updateMobileCartBar() {
     $('mobileCartCount').textContent = `${totalQty} prenda${totalQty === 1 ? '' : 's'}`;
     $('mobileCartTotal').textContent = D.formatUSD(total);
   }
+}
+
+function clearClientSelectionStatus() {
+  const status = $('clientSelectionStatus');
+  if (!status) return;
+  status.textContent = '';
+  status.hidden = true;
 }
 
 function renderCart() {
@@ -206,7 +216,10 @@ function renderCatalog() {
 
   const current = state.catalog.find((product) => product.name === state.selectedCategory);
   if (current) openPicker(current, true);
-  else $('sizePicker').hidden = true;
+  else {
+    $('sizePicker').hidden = true;
+    updateMobileCartBar();
+  }
 }
 
 function openPicker(product, keepSelection = false) {
@@ -248,6 +261,7 @@ function openPicker(product, keepSelection = false) {
   setQuantity(state.qty);
   updateAddPreview();
   $('sizePicker').hidden = false;
+  updateMobileCartBar();
 }
 
 function usesManualSize() {
@@ -298,7 +312,7 @@ function renderPricesList() {
   }
   for (const product of rows) {
     const card = el('div', 'price-card');
-    card.append(el('h4', 'price-card-title', product.name));
+    card.append(el('h3', 'price-card-title', product.name));
     const rowsDiv = el('div', 'price-rows');
     for (const size of product.sizes) {
       const row = el('div', 'price-row');
@@ -430,6 +444,7 @@ function leaveSaleCorrection() {
   state.cart = previous.cart;
   state.discountCents = previous.discountCents;
   $('clientInput').value = previous.clientName;
+  clearClientSelectionStatus();
   renderCart();
 }
 
@@ -446,6 +461,7 @@ function editCompletedSale(sale) {
     ...(item.customPrice ? { customPrice: true } : {}) }));
   state.discountCents = sale.discountCents;
   $('clientInput').value = sale.clientName || '';
+  clearClientSelectionStatus();
   $('saleDetailDialog').close();
   showSaleView();
   renderCart();
@@ -546,6 +562,7 @@ async function finalizeSale() {
     state.cart = [];
     state.discountCents = 0;
     $('clientInput').value = '';
+    clearClientSelectionStatus();
     $('encargoNotesInput').value = '';
     S.clearCart();
     renderCart();
@@ -1034,12 +1051,48 @@ function requireAdminLogin(message = 'Tu sesión de administración terminó. In
   showError('adminLoginError', message);
 }
 
+function switchAdminTab(tabName, { load = true } = {}) {
+  const target = ['ventas', 'catalogo', 'auditoria'].includes(tabName) ? tabName : 'ventas';
+  document.querySelectorAll('#adminPanel .tabs .tab').forEach((t) => {
+    const selected = t.dataset.tab === target;
+    t.classList.toggle('active', selected);
+    t.setAttribute('aria-selected', String(selected));
+  });
+  for (const name of ['ventas', 'catalogo', 'auditoria']) {
+    $('tab-' + name).hidden = name !== target;
+  }
+  if (!load) return;
+  if (target === 'ventas') loadAdminSales();
+  if (target === 'catalogo') loadCatalogEditor();
+  if (target === 'auditoria') loadAudit();
+}
+
+function wireTablistKeyboard(tablist, onSelect) {
+  if (!tablist) return;
+  tablist.addEventListener('keydown', (event) => {
+    const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+    const index = tabs.indexOf(document.activeElement);
+    if (index < 0 || tabs.length === 0) return;
+    let nextIndex = -1;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = tabs.length - 1;
+    if (nextIndex < 0) return;
+    event.preventDefault();
+    const target = tabs[nextIndex];
+    target.focus();
+    onSelect(target);
+  });
+}
+
 async function enterAdminPanel() {
   state.admin.authenticated = true;
   $('adminLogin').hidden = true;
   $('adminPanel').hidden = false;
   $('adminPasswordInput').value = '';
   showError('adminLoginError', null);
+  switchAdminTab('ventas', { load: false });
   await loadAdminSales();
 }
 
@@ -1512,6 +1565,7 @@ function enterEncargoMode(activeEncargo = null) {
   if (activeEncargo) {
     state.activeEncargoId = activeEncargo.id;
     $('clientInput').value = activeEncargo.clientName || '';
+    clearClientSelectionStatus();
     $('encargoNotesInput').value = activeEncargo.notes || '';
   } else {
     state.activeEncargoId = null;
@@ -1580,6 +1634,7 @@ async function saveCurrentCartAsEncargo() {
   state.discountCents = 0;
   S.clearCart();
   $('clientInput').value = '';
+  clearClientSelectionStatus();
   $('encargoNotesInput').value = '';
   exitEncargoMode();
   renderCart();
@@ -1603,6 +1658,9 @@ function switchEncargosSubtab(tabName) {
   $('encargosSummarySection').hidden = tabName !== 'summary';
   $('encargosClientsSection').hidden = tabName !== 'clients';
   $('encargosDeliveredSection').hidden = tabName !== 'delivered';
+
+  const activeBtn = tabName === 'clients' ? $('tabClientsBtn') : tabName === 'delivered' ? $('tabDeliveredBtn') : $('tabSummaryBtn');
+  activeBtn?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
 
 async function loadEncargos({ badgeOnly = false } = {}) {
@@ -1705,7 +1763,7 @@ function renderEncargosClients(encargos) {
     card.append(itemsList);
 
     const totalRow = el('div', 'encargo-total-row');
-    totalRow.append(el('span', null, 'Total estimado:'), el('strong', null, D.formatUSD(enc.totalCents)));
+    totalRow.append(el('span', null, 'Total estimado: '), el('strong', null, D.formatUSD(enc.totalCents)));
     card.append(totalRow);
 
     const actions = el('div', 'encargo-actions');
@@ -1745,6 +1803,7 @@ function convertEncargoToSale(encargo) {
   state.encargoMode = true;
 
   $('clientInput').value = encargo.clientName || '';
+  clearClientSelectionStatus();
   $('encargoNotesInput').value = encargo.notes || '';
 
   showSaleView();
@@ -2647,6 +2706,7 @@ async function init() {
   $('shareReceiptBtn').addEventListener('click', shareCurrentReceipt);
   $('localReprintBtn').addEventListener('click', openLocalSalesDialog);
   $('closeLocalSalesBtn').addEventListener('click', () => $('localSalesDialog').close());
+  $('closeLocalSalesXBtn').addEventListener('click', () => $('localSalesDialog').close());
   $('newSaleBtn').addEventListener('click', () => {
     state.receipt = null;
     state.receiptImageFile = null;
@@ -2725,21 +2785,15 @@ async function init() {
     showSaleView();
   });
   $('adminBackBtn').addEventListener('click', showSaleView);
-  document.querySelectorAll('.tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === tab));
-      for (const name of ['ventas', 'catalogo', 'auditoria']) {
-        $('tab-' + name).hidden = name !== tab.dataset.tab;
-      }
-      if (tab.dataset.tab === 'ventas') loadAdminSales();
-      if (tab.dataset.tab === 'catalogo') loadCatalogEditor();
-      if (tab.dataset.tab === 'auditoria') loadAudit();
-    });
+  document.querySelectorAll('#adminPanel .tabs .tab').forEach((tab) => {
+    tab.addEventListener('click', () => switchAdminTab(tab.dataset.tab));
   });
+  wireTablistKeyboard(document.querySelector('#adminPanel .tabs'), (tab) => switchAdminTab(tab.dataset.tab));
   $('salesFilter').addEventListener('change', loadAdminSales);
   $('catalogSaveBtn').addEventListener('click', saveCatalog);
   $('addProductBtn').addEventListener('click', openProductDialog);
   $('cancelProductBtn').addEventListener('click', () => $('productDialog').close());
+  $('closeProductXBtn').addEventListener('click', () => $('productDialog').close());
   $('addCustomSizeBtn').addEventListener('click', addCustomProductSize);
   $('customSizeInput').addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
@@ -2751,6 +2805,7 @@ async function init() {
 
   // Detalle de venta (diálogo)
   $('saleDetailCloseBtn').addEventListener('click', () => $('saleDetailDialog').close());
+  $('saleDetailCloseXBtn').addEventListener('click', () => $('saleDetailDialog').close());
   $('saleDetailDialog').addEventListener('close', () => {
     if (!$('saleDetailDialog').open) saleDetailShare = null;
   });
@@ -2809,10 +2864,32 @@ async function init() {
   $('tabSummaryBtn').addEventListener('click', () => switchEncargosSubtab('summary'));
   $('tabClientsBtn').addEventListener('click', () => switchEncargosSubtab('clients'));
   $('tabDeliveredBtn').addEventListener('click', () => switchEncargosSubtab('delivered'));
+  wireTablistKeyboard(document.querySelector('.encargos-tabs'), (tab) => switchEncargosSubtab(tab.dataset.subtab));
 
   // Directorio y selector de clientes
   $('pickClientBtn').addEventListener('click', openClientPicker);
   $('closeClientPickerBtn').addEventListener('click', () => $('clientPickerDialog').close());
+  $('closeClientPickerXBtn').addEventListener('click', () => $('clientPickerDialog').close());
+
+  // Respaldo progresivo para closedby="any" en navegadores sin soporte nativo.
+  if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+    const isBackdropPointer = (e, dialog) => {
+      if (!dialog.open || e.target !== dialog || e.button !== 0) return false;
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+      let pressedOutside = false;
+      dialog.addEventListener('pointerdown', (e) => { pressedOutside = isBackdropPointer(e, dialog); });
+      dialog.addEventListener('pointerup', (e) => {
+        const shouldClose = pressedOutside && isBackdropPointer(e, dialog);
+        pressedOutside = false;
+        if (shouldClose) dialog.close();
+      });
+      dialog.addEventListener('pointercancel', () => { pressedOutside = false; });
+      dialog.addEventListener('close', () => { pressedOutside = false; });
+    }
+  }
   $('useClientPickerBtn').addEventListener('click', () => {
     const val = $('clientPickerSearch').value.trim();
     if (val) chooseCustomer(val);
@@ -2824,7 +2901,10 @@ async function init() {
   const inlineSuggestions = $('inlineClientSuggestions');
   clientInput.addEventListener('focus', showInlineCustomerSuggestions);
   clientInput.addEventListener('pointerdown', showInlineCustomerSuggestions);
-  clientInput.addEventListener('input', renderInlineCustomerSuggestions);
+  clientInput.addEventListener('input', () => {
+    clearClientSelectionStatus();
+    renderInlineCustomerSuggestions();
+  });
   clientInput.addEventListener('keydown', (event) => {
     if (shouldDismissCustomerSuggestions({ type: 'keydown', key: event.key })) hideInlineCustomerSuggestions();
   });
@@ -2865,7 +2945,7 @@ async function renderAppVersion() {
     const res = await Api.fetchHealth();
     if (res.ok) serverVersion = res.data.version || '';
   } catch { /* sin conexión */ }
-  const swVersion = 'v30';
+  const swVersion = 'v31';
   const parts = [];
   if (serverVersion) parts.push(`v${serverVersion}`);
   parts.push(`cache ${swVersion}`);

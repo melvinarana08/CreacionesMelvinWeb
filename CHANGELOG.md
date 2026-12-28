@@ -4,6 +4,12 @@ Todas las fechas en hora local del autor. Formato inspirado en [Keep a Changelog
 
 ## [Unreleased]
 
+### Pulido UX/UI, accesibilidad y solidez offline (caché v31)
+- **Navegación, pestañas y vistas:** eliminada la colisión de `.tab` entre Encargos y Administración (que dejaba Ventas de Administración en blanco tras visitar Encargos); completados ARIA (`role="tab"`, `aria-selected`, `role="tabpanel"`, `aria-labelledby`) y teclado (`ArrowLeft`/`ArrowRight`/`Home`/`End`) en ambos tablists; promovidos `#receiptView` y `#adminView` a `<main>` para garantizar un único landmark `<main>` visible por vista; añadidos iconos SVG decorativos en `#navHistoryBtn` (`#i-receipt`) y `#adminLink` (`#i-lock`) preservando IDs y nombres accesibles.
+- **Diálogos y ergonomía táctil:** unificados los 6 `<dialog>` con `.dialog-frame`, cabecera fija con `✕` (`44×44px`, `:focus-visible`), cuerpo desplazable y pie fijo; añadido `overscroll-behavior: contain` y `closedby="any"` en los 5 diálogos de consulta/selección (con respaldo progresivo para navegadores sin `closedBy`, dejando `#productDialog` protegido contra cierre accidental); elevados a `≥44px` todos los objetivos táctiles restantes (incluidos `.btn-delete-size`, `#addCustomSizeBtn` y controles del carrito); añadidos bordes E-ink `2px solid #000` en diálogos y botones de cierre.
+- **Reflow móvil y estado de venta:** corregidos los importes partidos en dos líneas en comprobantes a 360px, el desbordamiento horizontal de Auditoría a 360px, el corte de `Productos` en tablet 900px, la visibilidad de `#mobileAddLineBtn` cuando `#sizePicker` está oculto y la limpieza de `#clientSelectionStatus` al finalizar/cancelar/cambiar cliente.
+- **Solidez PWA, Service Worker e impresión ESC/POS:** protegida la estrategia `navigate` en `public/sw.js` con `if (res.ok)` para evitar envenenar el shell offline con respuestas `5xx/4xx`; alineados los imports `./domain.js?v=31` en `public/printer.js` y `public/receipt-image.js` (evitando fallos en arranque offline frío tras actualizar `v30 → v31`); envueltos a 32 columnas `Cliente:`, `Entrega:` y `Nota:` largos en tickets térmicos ESC/POS; agregada suite `test/sw-and-offline.test.js` y caché PWA actualizada a `cm-sales-v31` (`cache v31`).
+
 ### Clientes con perfil, historial por cliente y persistencia real
 - La vista Clientes guarda cada cliente en el servidor SQLite (esquema v4 aditivo) con nombre,
   teléfono, correo, dirección y notas opcionales; se mantiene la compatibilidad con el directorio

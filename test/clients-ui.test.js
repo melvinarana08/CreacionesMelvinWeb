@@ -1,5 +1,5 @@
 // clients-ui.test.js — T2: contratos de UI de perfiles de cliente, historial por
-// cliente, persistencia (caché local + bandeja offline) y versión de caché v30.
+// cliente, persistencia (caché local + bandeja offline) y versión de caché v31.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -177,15 +177,15 @@ test('el historial del cliente consulta la API con token, renderiza filas con fo
   assert.doesNotMatch(render, /innerHTML/);
 });
 
-test('caché de la PWA alineada en v30 en shell, SW y versión reportada', () => {
-  assert.match(sw, /cm-sales-v30/);
-  assert.ok(sw.includes("'/app.js?v=30'"));
-  assert.ok(sw.includes("'/domain.js?v=30'"));
-  assert.ok(html.includes('src="/app.js?v=30"'));
-  assert.ok(html.includes('/domain.js?v=30'));
-  assert.match(app, /from '\.\/domain\.js\?v=30'/);
-  assert.match(app, /swVersion = 'v30'/);
-  assert.ok(html.includes('cache v30'));
+test('caché de la PWA alineada en v31 en shell, SW y versión reportada', () => {
+  assert.match(sw, /cm-sales-v31/);
+  assert.ok(sw.includes("'/app.js?v=31'"));
+  assert.ok(sw.includes("'/domain.js?v=31'"));
+  assert.ok(html.includes('src="/app.js?v=31"'));
+  assert.ok(html.includes('/domain.js?v=31'));
+  assert.match(app, /from '\.\/domain\.js\?v=31'/);
+  assert.match(app, /swVersion = 'v31'/);
+  assert.ok(html.includes('cache v31'));
 });
 
 test('comportamiento puro: perfil normalizado y resumen legible', () => {

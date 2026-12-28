@@ -9,7 +9,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/styles.css" fetchpriority="high">
-  <link rel="modulepreload" href="/domain.js?v=30" fetchpriority="low">
+  <link rel="modulepreload" href="/domain.js?v=31" fetchpriority="low">
   <link rel="modulepreload" href="/corbata.js" fetchpriority="low">
   <link rel="modulepreload" href="/storage.js" fetchpriority="low">
   <link rel="modulepreload" href="/api.js" fetchpriority="low">
@@ -33,6 +33,7 @@
     <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16"/><path d="M10.5 5.9A10 10 0 0 1 12 5.8c6 0 9.5 6.2 9.5 6.2a17.9 17.9 0 0 1-3.2 3.9"/><path d="M6.6 6.9A16.7 16.7 0 0 0 2.5 12S6 18.2 12 18.2c1.6 0 3-.4 4.3-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
     <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
     <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M5 3h14v18l-2.3-1.5L14.4 21l-2.4-1.5L9.6 21l-2.3-1.5L5 21V3z"/><path d="M9 8h6M9 12h6"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></symbol>
   </svg>
 
   <header class="app-header">
@@ -60,10 +61,10 @@
   <nav id="sideNav" class="side-nav" aria-label="Navegación principal" hidden>
     <button type="button" id="navCloseBtn" class="btn btn-small nav-close">Cerrar menú</button>
     <button type="button" id="navSalesBtn" class="btn nav-btn active" aria-current="page"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cart"></use></svg> Ventas</button>
-    <button type="button" id="navHistoryBtn" class="btn nav-btn">Historial de ventas</button>
+    <button type="button" id="navHistoryBtn" class="btn nav-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-receipt"></use></svg> Historial de ventas</button>
     <button type="button" id="navEncargosBtn" class="btn nav-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-package"></use></svg> Encargos <span id="encargosBadge" class="badge" hidden>0</span></button>
     <button type="button" id="navCustomersBtn" class="btn nav-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-users"></use></svg> Clientes</button>
-    <button type="button" id="adminLink" class="btn nav-btn">Administración</button>
+    <button type="button" id="adminLink" class="btn nav-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-lock"></use></svg> Administración</button>
   </nav>
 
   <!-- ============ VENTA ============ -->
@@ -189,7 +190,7 @@
     </form>
     <p id="customerCreateStatus" class="status-text" role="status" aria-live="polite" hidden></p>
     <label for="customerSearchInput">Buscar clientes guardados</label>
-    <input id="customerSearchInput" type="search" maxlength="100" autocomplete="off" placeholder="Buscar por nombre">
+    <input id="customerSearchInput" type="search" maxlength="100" autocomplete="off" placeholder="Buscar por nombre, teléfono, correo o notas">
     <ul id="customersList" class="customers-list"></ul>
   </main>
 
@@ -207,29 +208,29 @@
     </div>
 
     <nav class="encargos-tabs" role="tablist" aria-label="Pestañas de encargos">
-      <button type="button" id="tabSummaryBtn" class="tab active" data-subtab="summary">Resumen de Taller (Totales)</button>
-      <button type="button" id="tabClientsBtn" class="tab" data-subtab="clients">Pedidos por Cliente (<span id="encargosCountText">0</span>)</button>
-      <button type="button" id="tabDeliveredBtn" class="tab" data-subtab="delivered">Historial Entregados</button>
+      <button type="button" id="tabSummaryBtn" class="tab active" role="tab" aria-selected="true" data-subtab="summary">Resumen de Taller (Totales)</button>
+      <button type="button" id="tabClientsBtn" class="tab" role="tab" aria-selected="false" data-subtab="clients">Pedidos por Cliente (<span id="encargosCountText">0</span>)</button>
+      <button type="button" id="tabDeliveredBtn" class="tab" role="tab" aria-selected="false" data-subtab="delivered">Historial Entregados</button>
     </nav>
 
     <!-- Resumen Consolidado de Confección -->
-    <section id="encargosSummarySection" class="encargos-panel">
+    <section id="encargosSummarySection" class="encargos-panel" role="tabpanel" aria-labelledby="tabSummaryBtn">
       <div id="encargosSummaryContent" class="encargos-summary-content"></div>
     </section>
 
     <!-- Lista de Pedidos por Cliente -->
-    <section id="encargosClientsSection" class="encargos-panel" hidden>
+    <section id="encargosClientsSection" class="encargos-panel" role="tabpanel" aria-labelledby="tabClientsBtn" hidden>
       <div id="encargosClientsList" class="encargos-cards-grid"></div>
     </section>
 
     <!-- Historial de Entregados -->
-    <section id="encargosDeliveredSection" class="encargos-panel" hidden>
+    <section id="encargosDeliveredSection" class="encargos-panel" role="tabpanel" aria-labelledby="tabDeliveredBtn" hidden>
       <div id="encargosDeliveredList" class="encargos-cards-grid"></div>
     </section>
   </main>
 
   <!-- ============ COMPROBANTE ============ -->
-  <section id="receiptView" class="card" aria-label="Comprobante" hidden>
+  <main id="receiptView" class="card" aria-label="Comprobante" hidden>
     <h2>Comprobante</h2>
     <p class="receipt-status" id="receiptStatus" role="status"></p>
     <div id="receiptBody" class="receipt-body"></div>
@@ -240,10 +241,10 @@
       <button type="button" id="shareReceiptBtn" class="btn">Compartir ticket</button>
       <button type="button" id="newSaleBtn" class="btn btn-primary">Nueva venta</button>
     </div>
-  </section>
+  </main>
 
   <!-- ============ ADMINISTRACIÓN ============ -->
-  <section id="adminView" class="card" aria-label="Administración" hidden>
+  <main id="adminView" class="card" aria-label="Administración" hidden>
     <form id="adminLogin" autocomplete="on">
       <h2>Administración</h2>
       <p class="muted">Acceso restringido. Ingresa la contraseña de administrador.</p>
@@ -267,12 +268,12 @@
         <button type="button" id="adminLogoutBtn" class="btn btn-small">Salir</button>
       </div>
       <nav class="tabs" role="tablist" aria-label="Secciones de administración">
-        <button type="button" class="tab active" data-tab="ventas" role="tab">Ventas</button>
-        <button type="button" class="tab" data-tab="catalogo" role="tab">Catálogo</button>
-        <button type="button" class="tab" data-tab="auditoria" role="tab">Auditoría</button>
+        <button type="button" id="adminTabVentas" class="tab active" data-tab="ventas" role="tab" aria-selected="true">Ventas</button>
+        <button type="button" id="adminTabCatalogo" class="tab" data-tab="catalogo" role="tab" aria-selected="false">Catálogo</button>
+        <button type="button" id="adminTabAuditoria" class="tab" data-tab="auditoria" role="tab" aria-selected="false">Auditoría</button>
       </nav>
 
-      <div id="tab-ventas" class="tab-panel">
+      <div id="tab-ventas" class="tab-panel" role="tabpanel" aria-labelledby="adminTabVentas">
         <div class="section-title">
           <h3>Ventas</h3>
           <select id="salesFilter" aria-label="Filtrar ventas">
@@ -285,7 +286,7 @@
         <ul id="adminSalesList" class="admin-list"></ul>
       </div>
 
-      <div id="tab-catalogo" class="tab-panel" hidden>
+      <div id="tab-catalogo" class="tab-panel" role="tabpanel" aria-labelledby="adminTabCatalogo" hidden>
         <div class="section-title catalog-actions">
           <h3>Catálogo y precios</h3>
           <div class="action-group">
@@ -299,37 +300,47 @@
         <p id="catalogError" class="error-text" role="alert" hidden></p>
       </div>
 
-      <div id="tab-auditoria" class="tab-panel" hidden>
+      <div id="tab-auditoria" class="tab-panel" role="tabpanel" aria-labelledby="adminTabAuditoria" hidden>
         <h3>Auditoría</h3>
         <ul id="auditList" class="admin-list"></ul>
       </div>
     </div>
-  </section>
+  </main>
 
-  <dialog id="localSalesDialog" class="product-dialog" aria-labelledby="localSalesDialogTitle">
-    <div class="dialog-content">
-      <h2 id="localSalesDialogTitle">Reimprimir venta de este dispositivo</h2>
-      <p class="muted">Esta lista solo muestra ventas guardadas en este celular o tablet. Si la venta se hizo en otro dispositivo, no aparecerá aquí.</p>
-      <p class="muted">Se muestran las ventas recientes. Las ventas con folio usan la copia confirmada por el servidor; las ventas marcadas como "Pendiente de sincronizar" imprimen la copia local guardada.</p>
-      <div id="localSalesList" class="local-sales-list"></div>
-      <p id="localSalesStatus" class="status-text" role="status" hidden></p>
-      <div class="dialog-actions">
+  <dialog id="localSalesDialog" class="product-dialog" closedby="any" aria-labelledby="localSalesDialogTitle">
+    <div class="dialog-frame">
+      <header class="dialog-header">
+        <h2 id="localSalesDialogTitle">Reimprimir venta de este dispositivo</h2>
+        <button type="button" id="closeLocalSalesXBtn" class="dialog-close-btn" aria-label="Cerrar ventas de este dispositivo">✕</button>
+      </header>
+      <div class="dialog-scroll">
+        <p class="muted">Esta lista solo muestra ventas guardadas en este celular o tablet. Si la venta se hizo en otro dispositivo, no aparecerá aquí.</p>
+        <p class="muted">Se muestran las ventas recientes. Las ventas con folio usan la copia confirmada por el servidor; las ventas marcadas como "Pendiente de sincronizar" imprimen la copia local guardada.</p>
+        <div id="localSalesList" class="local-sales-list"></div>
+        <p id="localSalesStatus" class="status-text" role="status" hidden></p>
+      </div>
+      <div class="dialog-footer dialog-actions">
         <button type="button" id="closeLocalSalesBtn" class="btn">Cerrar</button>
       </div>
     </div>
   </dialog>
 
-  <dialog id="clientPickerDialog" class="product-dialog" aria-labelledby="clientPickerTitle">
-    <div class="dialog-content">
-      <h2 id="clientPickerTitle">Directorio de Clientes</h2>
-      <p class="muted">Selecciona un cliente frecuente o escribe uno nuevo.</p>
-      <label class="field-label" for="clientPickerSearch">Buscar o escribir cliente</label>
-      <input id="clientPickerSearch" name="saved-customer-search" type="search" inputmode="search" maxlength="100" placeholder="Nombre del cliente" autocomplete="off" enterkeyhint="done">
-      <div class="client-chips-container">
-        <p class="picker-subtitle">Clientes guardados:</p>
-        <div id="clientChipsList" class="client-chips-list"></div>
+  <dialog id="clientPickerDialog" class="product-dialog" closedby="any" aria-labelledby="clientPickerTitle">
+    <div class="dialog-frame">
+      <header class="dialog-header">
+        <h2 id="clientPickerTitle">Directorio de Clientes</h2>
+        <button type="button" id="closeClientPickerXBtn" class="dialog-close-btn" aria-label="Cerrar directorio de clientes">✕</button>
+      </header>
+      <div class="dialog-scroll">
+        <p class="muted">Selecciona un cliente frecuente o escribe uno nuevo.</p>
+        <label class="field-label" for="clientPickerSearch">Buscar o escribir cliente</label>
+        <input id="clientPickerSearch" name="saved-customer-search" type="search" inputmode="search" maxlength="100" placeholder="Nombre del cliente" autocomplete="off" enterkeyhint="done">
+        <div class="client-chips-container">
+          <p class="picker-subtitle">Clientes guardados:</p>
+          <div id="clientChipsList" class="client-chips-list"></div>
+        </div>
       </div>
-      <div class="dialog-actions">
+      <div class="dialog-footer dialog-actions">
         <button type="button" id="closeClientPickerBtn" class="btn">Cerrar</button>
         <button type="button" id="useClientPickerBtn" class="btn btn-primary">Usar este cliente</button>
       </div>
@@ -337,40 +348,50 @@
   </dialog>
 
   <dialog id="productDialog" class="product-dialog" aria-labelledby="productDialogTitle">
-    <div class="dialog-content">
-      <h2 id="productDialogTitle">Agregar producto</h2>
-      <p class="muted">Escribe el nombre y selecciona todas las tallas que aplican.</p>
-      <label class="field-label" for="productNameInput">Nombre del producto</label>
-      <input id="productNameInput" type="text" maxlength="80" placeholder="Ej. Corbatines" autocomplete="off">
+    <div class="dialog-frame">
+      <header class="dialog-header">
+        <h2 id="productDialogTitle">Agregar producto</h2>
+        <button type="button" id="closeProductXBtn" class="dialog-close-btn" aria-label="Cerrar agregar producto">✕</button>
+      </header>
+      <div class="dialog-scroll">
+        <p class="muted">Escribe el nombre y selecciona todas las tallas que aplican.</p>
+        <label class="field-label" for="productNameInput">Nombre del producto</label>
+        <input id="productNameInput" type="text" maxlength="80" placeholder="Ej. Corbatines" autocomplete="off">
 
-      <fieldset class="size-fieldset">
-        <legend>Tallas numéricas (1–20)</legend>
-        <div id="newProductSizeOptions" class="size-option-grid"></div>
-      </fieldset>
-      <fieldset class="size-fieldset">
-        <legend>Tallas en letras</legend>
-        <div id="newProductLetterSizes" class="size-option-grid"></div>
-      </fieldset>
-      <div class="custom-size-row">
-        <label for="customSizeInput">Otra talla</label>
-        <input id="customSizeInput" type="text" maxlength="20" placeholder="Ej. 22 o 4XL" autocomplete="off">
-        <button type="button" id="addCustomSizeBtn" class="btn btn-small">Agregar</button>
+        <fieldset class="size-fieldset">
+          <legend>Tallas numéricas (1–20)</legend>
+          <div id="newProductSizeOptions" class="size-option-grid"></div>
+        </fieldset>
+        <fieldset class="size-fieldset">
+          <legend>Tallas en letras</legend>
+          <div id="newProductLetterSizes" class="size-option-grid"></div>
+        </fieldset>
+        <div class="custom-size-row">
+          <label for="customSizeInput">Otra talla</label>
+          <input id="customSizeInput" type="text" maxlength="20" placeholder="Ej. 22 o 4XL" autocomplete="off">
+          <button type="button" id="addCustomSizeBtn" class="btn btn-small">Agregar</button>
+        </div>
+        <p id="selectedSizesText" class="muted">Ninguna talla seleccionada.</p>
+        <p id="productDialogError" class="error-text" role="alert" hidden></p>
       </div>
-      <p id="selectedSizesText" class="muted">Ninguna talla seleccionada.</p>
-      <p id="productDialogError" class="error-text" role="alert" hidden></p>
-      <div class="dialog-actions">
+      <div class="dialog-footer dialog-actions">
         <button type="button" id="cancelProductBtn" class="btn">Cancelar</button>
         <button type="button" id="createProductBtn" class="btn btn-primary">Crear producto</button>
       </div>
     </div>
   </dialog>
 
-  <dialog id="saleDetailDialog" class="product-dialog" aria-labelledby="saleDetailDialogTitle">
-    <div class="dialog-content">
-      <h2 id="saleDetailDialogTitle">Detalle de venta</h2>
-      <div id="saleDetailBody" class="receipt-body"></div>
-      <p id="saleDetailStatus" class="status-text" role="status" hidden></p>
-      <div class="dialog-actions">
+  <dialog id="saleDetailDialog" class="product-dialog" closedby="any" aria-labelledby="saleDetailDialogTitle">
+    <div class="dialog-frame">
+      <header class="dialog-header">
+        <h2 id="saleDetailDialogTitle">Detalle de venta</h2>
+        <button type="button" id="saleDetailCloseXBtn" class="dialog-close-btn" aria-label="Cerrar detalle de venta">✕</button>
+      </header>
+      <div class="dialog-scroll">
+        <div id="saleDetailBody" class="receipt-body"></div>
+        <p id="saleDetailStatus" class="status-text" role="status" hidden></p>
+      </div>
+      <div class="dialog-footer dialog-actions">
         <button type="button" id="saleDetailEditBtn" class="btn" hidden>Editar venta</button>
         <button type="button" id="saleDetailReprintBtn" class="btn btn-primary"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-printer"></use></svg> Reimprimir</button>
         <button type="button" id="saleDetailShareBtn" class="btn">Compartir</button>
@@ -379,7 +400,7 @@
     </div>
   </dialog>
 
-  <dialog id="pricesDialog" class="product-dialog" aria-labelledby="pricesDialogTitle">
+  <dialog id="pricesDialog" class="product-dialog" closedby="any" aria-labelledby="pricesDialogTitle">
     <div class="dialog-frame">
       <header class="dialog-header">
         <h2 id="pricesDialogTitle">Consultar precios</h2>
@@ -397,7 +418,7 @@
     </div>
   </dialog>
 
-  <dialog id="clientHistoryDialog" class="product-dialog" aria-labelledby="clientHistoryTitle">
+  <dialog id="clientHistoryDialog" class="product-dialog" closedby="any" aria-labelledby="clientHistoryTitle">
     <div class="dialog-frame">
       <header class="dialog-header">
         <h2 id="clientHistoryTitle">Historial del cliente</h2>
@@ -415,9 +436,9 @@
   </dialog>
 
   <footer class="app-footer">
-    <span id="appVersion" class="app-version" aria-live="polite">cache v30</span>
+    <span id="appVersion" class="app-version" aria-live="polite">cache v31</span>
   </footer>
 
-  <script type="module" src="/app.js?v=30"></script>
+  <script type="module" src="/app.js?v=31"></script>
 </body>
 </html>

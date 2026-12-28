@@ -28,7 +28,7 @@ test('Agregar y Ver venta comparten una barra inferior dentro de Ventas', () => 
 });
 
 test('el menú permite consultar una venta y volver a compartir su ticket', () => {
-  assert.match(html, /id="navHistoryBtn"[^>]*>[^<]*Historial de ventas/);
+  assert.match(html, /<button[^>]*id="navHistoryBtn"[^>]*>(?:<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>\s*)?Historial de ventas<\/button>/);
   assert.match(html, /id="saleDetailShareBtn"[^>]*>[^<]*Compartir/);
 });
 
@@ -303,23 +303,23 @@ test('barra móvil y layout tablet usan columnas seguras sin solaparse en paisaj
   assert.match(css, /\.qty-btn\s*\{[\s\S]*min-width:\s*48px/);
 });
 
-test('service worker y app están alineados en caché v30 y precargan el shell cambiado', () => {
+test('service worker y app están alineados en caché v31 y precargan el shell cambiado', () => {
   const sw = readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
   const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
-  assert.match(sw, /cm-sales-v30/);
-  assert.doesNotMatch(sw, /cm-sales-v29/);
+  assert.match(sw, /cm-sales-v31/);
+  assert.doesNotMatch(sw, /cm-sales-v30/);
   assert.match(sw, /keys\.filter\(\(k\) => k !== CACHE\).*caches\.delete\(k\)/);
-  for (const asset of ['/', '/index.html', '/styles.css', '/app.js?v=30', '/domain.js?v=30']) {
+  for (const asset of ['/', '/index.html', '/styles.css', '/app.js?v=31', '/domain.js?v=31']) {
     assert.ok(sw.includes(`'${asset}'`), `falta ${asset} en la precarga`);
   }
-  assert.ok(html.includes('src="/app.js?v=30"'));
-  assert.ok(app.includes("from './domain.js?v=30'"));
+  assert.ok(html.includes('src="/app.js?v=31"'));
+  assert.ok(app.includes("from './domain.js?v=31'"));
   assert.match(sw, /new Request\(url, \{ cache: 'reload' \}\)/);
   assert.match(sw, /'\/ui-interactions\.js'/);
   assert.match(sw, /'\/receipt-image\.js'/);
   assert.match(sw, /'\/corbata\.js'/);
-  assert.match(app, /swVersion = 'v30'/);
-  assert.doesNotMatch(app, /swVersion = 'v29'/);
+  assert.match(app, /swVersion = 'v31'/);
+  assert.doesNotMatch(app, /swVersion = 'v30'/);
   assert.match(app, /from '\.\/ui-interactions\.js'/);
   assert.match(app, /from '\.\/receipt-image\.js'/);
 });
@@ -597,4 +597,89 @@ test('un botón de tema recorre los tres modos, informa el activo y conserva per
   }
   applyTheme('invalid');
   assert.equal(button.textContent, '☀️');
+});
+
+test('pestañas de administración y encargos no colisionan y exponen ARIA y teclado completos', () => {
+  const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  assert.doesNotMatch(app, /document\.querySelectorAll\('\.tab'\)/, 'el selector global .tab provoca colisión entre Encargos y Administración');
+  assert.match(app, /document\.querySelectorAll\('#adminPanel \.tabs \.tab'\)/);
+  assert.match(app, /function switchAdminTab\(/);
+  assert.match(app, /function wireTablistKeyboard\(/);
+  assert.match(app, /switchAdminTab\('ventas', \{ load: false \}\)/);
+  for (const id of ['tabSummaryBtn', 'tabClientsBtn', 'tabDeliveredBtn', 'adminTabVentas', 'adminTabCatalogo', 'adminTabAuditoria']) {
+    const tag = html.match(new RegExp(`<button[^>]*id="${id}"[^>]*>`))?.[0] || '';
+    assert.match(tag, /role="tab"/, `${id} debe declarar role="tab"`);
+    assert.match(tag, /aria-selected="(?:true|false)"/, `${id} debe declarar aria-selected inicial`);
+  }
+});
+
+test('regresiones UX P0/P1: importes sin partir, auditoría sin overflow, estado de cliente y barra móvil limpia', () => {
+  const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  assert.match(css, /\.receipt-line > :last-child\s*\{[^}]*white-space:\s*nowrap/);
+  assert.match(css, /\.admin-item-sub\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(css, /\.section-title\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /#sizePicker \.picker-add-row\s*\{[^}]*justify-content:\s*flex-start/);
+  assert.match(css, /dialog:modal\s*\{[^}]*overscroll-behavior:\s*contain/);
+  assert.match(app, /function clearClientSelectionStatus\(\)/);
+  assert.match(app, /const showAdd = inSale && !\$\('sizePicker'\)\.hidden/);
+  assert.match(app, /\$\('mobileAddLineBtn'\)\.hidden = !showAdd/);
+});
+
+test('Unidad 2: landmark main único visible por vista, iconos SVG en navegación y diálogos con marco y cierre X fijo', () => {
+  const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+
+  // Todas las vistas principales usan <main> y exactamente una queda visible al inicio (saleView)
+  const mainViews = ['saleView', 'saleHistoryView', 'customersView', 'encargosView', 'receiptView', 'adminView'];
+  for (const id of mainViews) {
+    assert.match(html, new RegExp(`<main[^>]*id="${id}"[^>]*>`), `${id} debe ser un landmark <main>`);
+  }
+  const mainTags = [...html.matchAll(/<main\b[^>]*>/g)].map((m) => m[0]);
+  assert.equal(mainTags.length, mainViews.length, 'solo deben existir los 6 landmarks <main> de vistas');
+  const initiallyVisible = mainTags.filter((tag) => !/\bhidden\b/.test(tag));
+  assert.equal(initiallyVisible.length, 1, 'solo un <main> puede estar visible inicialmente');
+  assert.match(initiallyVisible[0], /id="saleView"/);
+
+  // Iconos SVG decorativos en #navHistoryBtn y #adminLink preservando IDs y texto accesible
+  assert.match(html, /<button[^>]*id="navHistoryBtn"[^>]*><svg[^>]*aria-hidden="true"[^>]*><use href="#i-receipt"><\/use><\/svg>\s*Historial de ventas<\/button>/);
+  assert.match(html, /<button[^>]*id="adminLink"[^>]*><svg[^>]*aria-hidden="true"[^>]*><use href="#i-lock"><\/use><\/svg>\s*Administración<\/button>/);
+  assert.match(html, /<symbol id="i-lock"/);
+
+  // Todos los <dialog> usan .dialog-frame, cabecera con X >= 44px, .dialog-scroll y .dialog-footer
+  const dialogs = [
+    ['localSalesDialog', 'closeLocalSalesXBtn', 'closeLocalSalesBtn', true],
+    ['clientPickerDialog', 'closeClientPickerXBtn', 'closeClientPickerBtn', true],
+    ['productDialog', 'closeProductXBtn', 'cancelProductBtn', false],
+    ['saleDetailDialog', 'saleDetailCloseXBtn', 'saleDetailCloseBtn', true],
+    ['pricesDialog', 'closePricesXBtn', 'closePricesBtn', true],
+    ['clientHistoryDialog', 'closeClientHistoryXBtn', 'closeClientHistoryBtn', true],
+  ];
+  for (const [dialogId, xBtnId, footerBtnId, lightDismiss] of dialogs) {
+    const block = html.match(new RegExp(`<dialog[^>]*id="${dialogId}"[\\s\\S]*?<\\/dialog>`))?.[0] || '';
+    assert.ok(block, `falta diálogo ${dialogId}`);
+    if (lightDismiss) {
+      assert.match(block, /closedby="any"/, `${dialogId} debe declarar closedby="any"`);
+    } else {
+      assert.doesNotMatch(block, /closedby="any"/, `${dialogId} (formulario) no debe cerrarse por clic accidental fuera`);
+    }
+    assert.match(block, /class="dialog-frame"/, `${dialogId} debe usar .dialog-frame`);
+    assert.match(block, /class="dialog-header"/, `${dialogId} debe usar .dialog-header`);
+    assert.match(block, /class="dialog-scroll"/, `${dialogId} debe usar .dialog-scroll`);
+    assert.match(block, /class="dialog-footer dialog-actions"/, `${dialogId} debe usar .dialog-footer`);
+    const xTag = block.match(new RegExp(`<button[^>]*id="${xBtnId}"[^>]*>[\\s\\S]*?<\\/button>`))?.[0] || '';
+    assert.match(xTag, /class="dialog-close-btn"/, `${xBtnId} debe usar .dialog-close-btn`);
+    assert.match(xTag, /aria-label="Cerrar [^"]+"/, `${xBtnId} debe tener aria-label descriptivo`);
+    assert.ok(xTag.includes('✕'), `${xBtnId} debe usar glifo ✕`);
+    assert.ok(block.indexOf(`id="${xBtnId}"`) < block.indexOf(`id="${footerBtnId}"`));
+    assert.match(app, new RegExp(`\\$\\('${xBtnId}'\\)\\.addEventListener\\('click'`), `${xBtnId} debe cerrar ${dialogId}`);
+  }
+
+  // Respaldo progresivo para navegadores sin closedBy nativo (Modern Web Guidance)
+  assert.match(app, /'closedBy' in HTMLDialogElement\.prototype/);
+
+  // Objetivos táctiles >= 44px y foco visible en controles de cierre/edición
+  assert.match(css, /\.custom-size-row \.btn/);
+  assert.match(css, /\.cart-title-actions \.btn/);
+  assert.match(css, /\.cart-item-controls \.btn,\s*\.cart-item \.remove-btn\s*\{[^}]*min-width:\s*44px;\s*min-height:\s*44px/s);
+  assert.match(css, /\.dialog-close-btn:focus-visible/);
+  assert.match(css, /\.eink-mode \.product-dialog/);
 });

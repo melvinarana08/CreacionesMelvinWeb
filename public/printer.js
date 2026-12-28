@@ -3,7 +3,7 @@
 // Cero dependencias. Compatible con Android Chrome/Edge (Web Bluetooth).
 'use strict';
 
-import { groupReceiptLines } from './domain.js?v=27';
+import { groupReceiptLines } from './domain.js?v=31';
 
 // ---- Constantes ESC/POS ----
 
@@ -198,7 +198,7 @@ export function buildTicketBytes(receipt) {
     push([LF]);
   }
   if (receipt.clientName) {
-    push(encodeText(`Cliente: ${receipt.clientName}`));
+    push(encodeText(wrapText(`Cliente: ${receipt.clientName}`).join('\n')));
     push([LF]);
   }
 
@@ -348,16 +348,16 @@ export function buildEncargosTicketBytes({ encargos = [], summary, date = '' }) 
 
   for (const enc of encargos) {
     push(BOLD_ON);
-    push(encodeText(`[ ] ${enc.clientName} (E-${enc.folio})`));
+    push(encodeText(formatWrappedProduct(`${enc.clientName} (E-${enc.folio})`, '[ ] ', '    ')));
     push([LF]);
     push(BOLD_OFF);
 
     if (enc.deliveryDate) {
-      push(encodeText(`    Entrega: ${enc.deliveryDate}`));
+      push(encodeText(formatWrappedProduct(`Entrega: ${enc.deliveryDate}`, '    ', '    ')));
       push([LF]);
     }
     if (enc.notes) {
-      push(encodeText(`    Nota: ${enc.notes}`));
+      push(encodeText(formatWrappedProduct(`Nota: ${enc.notes}`, '    ', '    ')));
       push([LF]);
     }
 
@@ -416,14 +416,14 @@ export function buildSingleEncargoTicketBytes(encargo) {
 
   push(encodeText(`Folio encargo: E-${encargo.folio}`));
   push([LF]);
-  push(encodeText(`Cliente: ${encargo.clientName}`));
+  push(encodeText(wrapText(`Cliente: ${encargo.clientName}`).join('\n')));
   push([LF]);
   if (encargo.deliveryDate) {
-    push(encodeText(`Fecha de entrega: ${encargo.deliveryDate}`));
+    push(encodeText(wrapText(`Fecha de entrega: ${encargo.deliveryDate}`).join('\n')));
     push([LF]);
   }
   if (encargo.notes) {
-    push(encodeText(`Nota: ${encargo.notes}`));
+    push(encodeText(wrapText(`Nota: ${encargo.notes}`).join('\n')));
     push([LF]);
   }
 
